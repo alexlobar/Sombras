@@ -1,0 +1,717 @@
+/* ============================================================
+   app.js — Arranque, navegación entre pantallas, bucle de la
+   batalla, controles (táctiles y teclado), resultados, ajustes,
+   instalación y service worker.
+   ============================================================ */
+window.ES = window.ES || {};
+ES.app = (function () {
+  'use strict';
+  const U = ES.utils, D = ES.data, S = ES.store, UI = ES.ui, BT = ES.battle, R = ES.render, SFX = ES.audio;
+  const el = U.el;
+
+  const CACHE_PREFIX = 'ejercito-sombras-v';   // igual que en sw.js, sin la versión
+  const STEP = 1 / 60;                          // la simulación avanza a pasos fijos
+
+  let canvas = null, ctx = null, mm = null, mmCtx = null;
+  let raf = 0, last = 0, acc = 0, renderTime = 0, lastMinimap = 0, viewW = 800;
+  let running = false, paused = false, speed = 1;
+  let afterModal = null;                        // qué hacer cuando se cierre el modal actual
+  let reloadPending = false;
+  let installPrompt = null;
+  const held = { left: false, right: false, kl: false, kr: false };
+  const touchMove = { active: false, id: null, x: 0 };
+  let lastVibe = 0;
+
+  /* ============================================================
+     Navegación
+     Una sola entrada «guardia» en el historial: el botón atrás de
+     Android vuelve a la pantalla anterior (o pausa la batalla) en
+     vez de salir del juego.
+     ============================================================ */
+  const PARENT = { map: 'title', prep: 'map', hero: 'title', army: 'title', settings: 'title' };
+  let guard = false;
+  function ensureGuard() {
+    if (guard) return;
+    try { history.pushState({ esGuard: 1 }, ''); guard = true; } catch (e) { /* file:// en algunos navegadores */ }
+  }
+
+  function open(name, arg) {
+    if (name === 'title') UI.renderTitle();
+    else if (name === 'map') UI.renderMap(function (id) { SFX.play('click'); open('prep', id); });
+    else if (name === 'prep') UI.renderPrep(arg, startBattle);
+    else if (name === 'hero') renderHero();
+    else if (name === 'army') renderArmy();
+    else if (name === 'settings') renderSettings();
+    UI.refreshGold();
+    UI.show(name);
+    if (name !== 'title') ensureGuard();
+  }
+
+  function handleBack() {
+    if (UI.isModalOpen()) { UI.closeModal(); return; }
+    const cur = UI.current();
+    if (cur === 'battle') { if (running && !paused) pause(); return; }
+    if (cur === 'title') return;
+    open(PARENT[cur] || 'title');
+  }
+
+  window.addEventListener('popstate', function () {
+    guard = false;
+    handleBack();
+    if (UI.current() !== 'title' || UI.isModalOpen()) ensureGuard();
+  });
+
+  function modalThen(fn) { return function () { afterModal = fn; UI.closeModal(); }; }
+  function runAfterModal(def) {
+    return function () { const f = afterModal || def; afterModal = null; if (f) f(); };
+  }
+
+  /* ============================================================
+     Pantallas de menú
+     ============================================================ */
+
+  function renderHero() {
+    UI.renderHero(function (stat) {
+      if (S.spendPoint(stat)) { SFX.play('click'); renderHero(); UI.refreshGold(); }
+    });
+  }
+
+  function renderArmy() {
+    UI.renderArmy(function (id) {
+      if (S.upgradeUnit(id)) { SFX.play('levelup'); UI.toast(D.UNITS[id].name + ' sube a nivel ' + S.get().units[id]); }
+      else { SFX.play('deny'); UI.toast('No tienes oro suficiente', 'warn'); }
+      renderArmy(); UI.refreshGold();
+    }, function (id) {
+      if (S.upgrade(id)) { SFX.play('levelup'); UI.toast(D.UPGRADES[id].name + ': nivel ' + S.get().upgrades[id]); }
+      else { SFX.play('deny'); UI.toast('No tienes oro suficiente', 'warn'); }
+      renderArmy(); UI.refreshGold();
+    });
+  }
+
+  const ACTIONS = {
+    setSetting: function (key, val) {
+      S.get().settings[key] = val;
+      S.commit('settings');
+      if (key === 'sound') SFX.setEnabled(val);
+    },
+    exportSave: exportSave,
+    importSave: importSave,
+    debugGold: function () { S.get().gold += 500; S.commit('gold'); UI.refreshGold(); UI.toast('+500 de oro'); },
+    debugLevel: function () {
+      const h = S.get().hero;
+      S.addXp(D.xpNeed(h.level) - h.xp);
+      S.commit('hero'); UI.refreshGold(); UI.toast('Ahora eres nivel ' + h.level);
+    },
+    debugUnlock: function () {
+      const s = S.get();
+      D.UNIT_ORDER.forEach(function (id) { if (!s.units[id]) s.units[id] = 1; });
+      D.SKILL_ORDER.forEach(function (id) { s.skills[id] = true; });
+      D.LEVELS.forEach(function (L) {
+        const r = s.levels[L.id] || { stars: 0, clears: 0 };
+        r.clears = Math.max(1, r.clears); r.stars = Math.max(1, r.stars);
+        s.levels[L.id] = r;
+      });
+      s.hero.cls = s.hero.cls || 'Nigromante';
+      D.UNIT_ORDER.forEach(function (id) {
+        if (s.deck.length < D.DECK_SIZE && s.deck.indexOf(id) < 0) s.deck.push(id);
+      });
+      S.commit('unlock');
+      UI.toast('Todo desbloqueado');
+    },
+    resetSave: function () {
+      UI.confirmBox('Borrar la partida', 'Se perderá todo tu progreso en este navegador. Si quieres conservarlo, guarda antes una copia.',
+        'Borrar', function () { S.reset(); UI.toast('Partida borrada'); open('title'); }, true);
+    }
+  };
+
+  function renderSettings() {
+    UI.renderSettings(ACTIONS);
+    renderBuildInfo();
+  }
+
+  /* ---------- Copias (receta: .txt compartido en móvil, .json descargado en PC) ---------- */
+
+  function todayKey() {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  function exportSave() {
+    const text = S.exportText();
+    const day = todayKey();
+    const name = 'ejercito-sombras-' + day;
+    const done = function () { S.markBackup(day); UI.toast('Copia guardada'); };
+    const download = function () {
+      const blob = new Blob([text], { type: 'application/json' });
+      const a = el('a', { href: URL.createObjectURL(blob), download: name + '.json' });
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      done();
+    };
+    if (U.isTouch() && navigator.share && window.File) {
+      // Chrome Android rechaza .json al compartir: se comparte un .txt, sin título ni texto
+      // (con texto, Drive guarda el texto y pierde el archivo). Sin await antes de share().
+      const file = new File([text], name + '.txt', { type: 'text/plain' });
+      if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+        navigator.share({ files: [file] }).then(done).catch(function (err) {
+          if (err && err.name === 'AbortError') return;
+          download();
+        });
+        return;
+      }
+    }
+    download();
+  }
+
+  function importSave() {
+    const input = el('input', { type: 'file', accept: '.json,.txt,application/json,text/plain', style: 'display:none' });
+    document.body.appendChild(input);
+    input.addEventListener('change', function () {
+      const f = input.files && input.files[0];
+      input.remove();
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = function () {
+        UI.confirmBox('Cargar copia', 'La copia sustituirá la partida actual de este navegador.', 'Cargar', function () {
+          try { S.importText(String(reader.result)); UI.toast('Copia cargada'); open('title'); }
+          catch (e) { UI.toast(e.message || 'No se pudo leer la copia', 'warn'); }
+        });
+      };
+      reader.readAsText(f);
+    });
+    input.click();
+  }
+
+  /* ---------- Línea de versión (Version-y-espacio.md, versión reducida) ---------- */
+
+  function formatKB(bytes) {
+    const kb = bytes / 1024;
+    return kb.toLocaleString('es-ES', { maximumFractionDigits: kb < 10 ? 1 : 0 }) + ' KB';
+  }
+
+  function renderBuildInfo() {
+    const $c = document.getElementById('buildCache'), $q = document.getElementById('buildQuota');
+    const $p = document.getElementById('buildPersist'), $h = document.getElementById('buildHint');
+    if (!$c) return;
+    const use = S.storageUse();
+    const pct = (use.mine + use.others) / use.max * 100;
+    $q.textContent = 'Datos: ' + formatKB(use.mine) + ' de ' + formatKB(use.max) + ' máx.' +
+      (use.others >= 1024 ? ' · otras apps: ' + formatKB(use.others) : '') + (pct >= 1 ? ' (' + Math.round(pct) + ' %)' : '');
+    const d = U.BUILD_DATE.split('-');
+    const line = function (v, app) { return 'v' + v + (v === U.VERSION ? ' · ' + d[2] + '/' + d[1] + '/' + d[0] : '') + ' · ' + formatKB(app + use.mine); };
+    const hint = function (t) { $h.textContent = t; $h.hidden = !t; };
+    if (navigator.storage && navigator.storage.persisted) {
+      navigator.storage.persisted().then(function (yes) {
+        $p.hidden = false;
+        $p.textContent = yes ? '🔒 Protegidos: el navegador no los borrará' : '⚠️ Sin proteger: el navegador podría borrarlos';
+        $p.setAttribute('data-state', yes ? 'ok' : 'risk');
+      }).catch(function () {});
+    }
+    if (location.protocol === 'file:' || !window.caches) { $c.textContent = line(U.VERSION, 0); return; }
+    $c.textContent = 'Comprobando…';
+    caches.keys().then(function (keys) {
+      const mine = keys.filter(function (k) { return k.indexOf(CACHE_PREFIX) === 0; });
+      if (!mine.length) { $c.textContent = line(U.VERSION, 0); hint('Todavía no se ha guardado una copia offline.'); return null; }
+      const want = CACHE_PREFIX + U.VERSION;
+      const stale = mine.indexOf(want) < 0;
+      const name = stale ? mine[mine.length - 1] : want;
+      return Promise.all(mine.map(cacheBytes)).then(function (sizes) {
+        const app = sizes.reduce(function (a, b) { return a + b; }, 0);
+        $c.textContent = line(name.replace(CACHE_PREFIX, ''), app);
+        $c.setAttribute('data-state', stale ? 'stale' : 'ok');
+        if (stale) hint('La copia offline no coincide con la v' + U.VERSION + '. Cierra el juego del todo y ábrelo otra vez.');
+      });
+    }).catch(function () { $c.textContent = line(U.VERSION, 0); });
+  }
+  function cacheBytes(name) {
+    return caches.open(name).then(function (c) {
+      return c.keys().then(function (reqs) {
+        return Promise.all(reqs.map(function (r) {
+          return c.match(r).then(function (res) { return res ? res.blob() : null; }).then(function (b) { return b ? b.size : 0; });
+        }));
+      });
+    }).then(function (s) { return s.reduce(function (a, b) { return a + b; }, 0); });
+  }
+
+  /* ============================================================
+     Batalla
+     ============================================================ */
+
+  function startBattle(levelId) {
+    const s = S.get();
+    SFX.unlock();
+    SFX.setEnabled(s.settings.sound);
+    if (s.settings.fullscreen && U.isTouch()) enterFullscreen();
+    BT.on(onBattleEvent);
+    const B = BT.create(levelId, s, {
+      addXp: function (n) { const ups = S.addXp(n); S.save(); return ups; },
+      heroStats: function () { return D.heroStats(S.get().hero); }
+    });
+    R.resetScene();
+    open('battle');
+    UI.buildHud(B, summon, cast);
+    resize();
+    speed = s.settings.speed;
+    updateSpeedBtn();
+    held.left = held.right = held.kl = held.kr = false;
+    touchMove.active = false;
+    paused = false; running = true;
+    last = performance.now(); acc = 0; renderTime = 0;
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(frame);
+    UI.banner('Puerta ' + levelId, B.L.name);
+    if (!s.flags.tutorial) showTutorial();
+  }
+
+  function stopBattle() {
+    running = false;
+    paused = false;
+    cancelAnimationFrame(raf);
+    BT.end();
+    if (reloadPending) location.reload();
+  }
+
+  function frame(now) {
+    raf = requestAnimationFrame(frame);
+    const B = BT.get();
+    if (!B) return;
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    if (!paused) {
+      applyMove(B);
+      acc += dt * speed;
+      let n = 0;
+      while (acc >= STEP && n < 10) { BT.update(STEP); acc -= STEP; n++; }
+      if (n >= 10) acc = 0;
+      renderTime += dt * speed;
+    }
+    viewW = R.draw(ctx, B, canvas.width, canvas.height, paused ? 0 : dt * speed, renderTime);
+    if (now - lastMinimap > 100) { R.drawMinimap(mmCtx, B, mm.width, mm.height, viewW); lastMinimap = now; }
+    UI.updateHud(B);
+  }
+
+  /** Botones ◀ ▶, teclado o dedo sobre el campo: lo primero que haya, manda. */
+  function applyMove(B) {
+    let dir = (held.right || held.kr ? 1 : 0) - (held.left || held.kl ? 1 : 0);
+    if (!dir && touchMove.active && B.hero && !B.hero.dead) {
+      const tx = B.camX + touchMove.x;
+      if (Math.abs(tx - B.hero.x) > 10) dir = tx > B.hero.x ? 1 : -1;
+    }
+    BT.setMove(dir);
+  }
+
+  function summon(id) {
+    if (paused) return;
+    const r = BT.summon(id);
+    if (r === 'ok') { vibrate(8); return; }
+    const b = UI.unitButton(id);
+    if (b) UI.flashButton(b);
+    SFX.play('deny');
+    if (r === 'cap') UI.toast('Tu ejército está al máximo (' + BT.POP_CAP + ')');
+    else if (r === 'alive') UI.toast(D.UNITS[id].name + ' ya está en el campo');
+  }
+
+  function cast(id) {
+    if (paused) return;
+    const r = BT.cast(id);
+    if (r === 'ok') { vibrate(12); return; }
+    const b = UI.skillButton(id);
+    if (b) UI.flashButton(b);
+    SFX.play('deny');
+    if (r === 'none') UI.toast('No hay enemigos caídos cerca de Jinwoo');
+  }
+
+  let lastBaseMsg = 0;
+  function onBattleEvent(type, d) {
+    if (type === 'wave') {
+      UI.banner(d.last ? 'Última oleada' : 'Oleada ' + d.n + '/' + d.total);
+      SFX.play('wave');
+    } else if (type === 'boss') {
+      UI.sysMsg('Ha aparecido el jefe de la Puerta: ' + d.name + '.', 'warn');
+      SFX.play('boss');
+      vibrate([60, 40, 60]);
+    } else if (type === 'bossSkill') {
+      UI.sysMsg(d.label, 'warn');
+    } else if (type === 'bossDown') {
+      UI.banner('¡Jefe derrotado!', d.name);
+    } else if (type === 'levelup') {
+      SFX.play('levelup');
+      UI.sysMsg('¡Has subido de nivel! Nivel ' + S.get().hero.level + '. Reparte tus puntos en la Ventana de estado.');
+    } else if (type === 'arise') {
+      UI.banner('¡Levántate!', d.n + (d.n === 1 ? ' sombra alzada' : ' sombras alzadas'));
+    } else if (type === 'baseHit') {
+      vibrate(20);
+      SFX.play('base');
+      const now = performance.now();
+      if (now - lastBaseMsg > 9000) { lastBaseMsg = now; UI.sysMsg('Los enemigos atacan tu Barrera.', 'warn'); }
+    } else if (type === 'heroHit') {
+      vibrate(10);
+    } else if (type === 'end') {
+      onEnd(d);
+    }
+  }
+
+  function onEnd(r) {
+    setTimeout(function () {
+      if (!BT.get() || !running) return;
+      SFX.play(r.win ? 'win' : 'lose');
+      if (r.win && r.extract && !S.get().units[r.extract]) showExtraction(r);
+      else showResults(r);
+    }, r.win ? 1500 : 1300);
+  }
+
+  function showExtraction(r) {
+    const unit = D.UNITS[r.extract];
+    const go = el('button', { class: 'btn btn--arise', type: 'button' }, [el('span', { text: '¡Levántate!' })]);
+    go.addEventListener('click', function () {
+      go.disabled = true;
+      BT.extractFx();
+      SFX.play('arise');
+      vibrate([30, 30, 80]);
+      setTimeout(function () {
+        r.extracted = r.extract;
+        afterModal = null;
+        UI.modal([
+          el('p', { class: 'sys-tag', text: 'SISTEMA' }),
+          el('h3', { class: 'win__title', text: 'Extracción completada' }),
+          UI.portraitCanvas(unit.art, true, 110),
+          el('p', { class: 'win__text win__text--center', text: '«' + unit.name + '» se ha unido a tu ejército. ' + unit.desc }),
+          el('div', { class: 'win__actions' }, [UI.btn('Continuar', modalThen(function () { showResults(r); }), 'btn--primary')])
+        ], { cls: 'modal--extract', onClose: runAfterModal(function () { showResults(r); }) });
+      }, 1300);
+    });
+    UI.modal([
+      el('p', { class: 'sys-tag', text: 'SISTEMA' }),
+      el('h3', { class: 'win__title', text: 'Extracción de sombra' }),
+      el('p', { class: 'win__text win__text--center', text: 'La sombra de «' + r.bossName + '» todavía no se ha ido. Puedes reclamarla.' }),
+      go
+    ], { cls: 'modal--extract', onClose: runAfterModal(function () { showResults(r); }) });
+  }
+
+  function showResults(r) {
+    const out = S.applyResult(r);
+    UI.refreshGold();
+    const L = D.LEVELS.find(function (l) { return l.id === r.levelId; });
+    const next = D.LEVELS.find(function (l) { return l.id === r.levelId + 1; });
+    const s = S.get();
+    const reason = r.win ? 'Puerta despejada' : r.reason === 'hero' ? 'Jinwoo ha caído' : r.reason === 'base' ? 'La Barrera se ha roto' : 'Has abandonado la Puerta';
+    const mins = Math.floor(r.time / 60), secs = Math.floor(r.time % 60);
+    const rows = el('div', { class: 'results' }, [
+      kv('Oro', '+' + U.fmt(r.gold + out.bonus) + (out.bonus ? ' (' + U.fmt(out.bonus) + ' de recompensa)' : '')),
+      kv('Experiencia', '+' + U.fmt(r.xp)),
+      kv('Enemigos abatidos', String(r.kills)),
+      kv('Sombras alzadas', String(r.raised)),
+      kv('Tiempo', mins + ':' + String(secs).padStart(2, '0'))
+    ]);
+    const unlocks = [];
+    out.units.forEach(function (id) { if (id !== r.extracted) unlocks.push('Nueva sombra: ' + D.UNITS[id].name); });
+    out.skills.forEach(function (id) { unlocks.push('Nueva habilidad: ' + D.SKILLS[id].name); });
+    if (out.cls) unlocks.push('Cambio de clase: ' + out.cls);
+    if (r.win && out.first && next) unlocks.push('Se abre la Puerta ' + next.id + ': ' + next.name);
+    const actions = [];
+    if (r.win && next) actions.push(UI.btn('Siguiente Puerta', modalThen(function () { stopBattle(); open('prep', next.id); }), 'btn--primary'));
+    actions.push(UI.btn('Repetir', modalThen(function () { stopBattle(); startBattle(L.id); }), r.win && next ? '' : 'btn--primary'));
+    actions.push(UI.btn('Puertas', modalThen(toMap)));
+    UI.modal([
+      el('p', { class: 'sys-tag', text: 'SISTEMA' }),
+      el('h3', { class: 'win__title win__title--big' + (r.win ? '' : ' is-loss'), text: r.win ? 'VICTORIA' : 'DERROTA' }),
+      el('p', { class: 'win__text win__text--center', text: reason + ' · Puerta ' + L.id + ': ' + L.name }),
+      r.win ? el('div', { class: 'results__stars' }, UI.stars(r.stars, 30)) : null,
+      rows,
+      unlocks.length ? el('ul', { class: 'unlocks' }, unlocks.map(function (t) { return el('li', { text: t }); })) : null,
+      s.hero.points > 0 ? el('p', { class: 'win__text win__text--center hint', text: 'Tienes ' + s.hero.points + ' puntos de estadística sin repartir.' }) : null,
+      !r.win ? el('p', { class: 'win__text win__text--center hint', text: 'Consejo: mejora tus sombras con el oro ganado o reparte puntos en la Ventana de estado.' }) : null,
+      el('div', { class: 'win__actions' }, actions)
+    ], { cls: 'modal--results', onClose: runAfterModal(toMap) });
+  }
+
+  function toMap() { stopBattle(); open('map'); }
+
+  function kv(k, v) { return el('div', { class: 'kv' }, [el('span', { class: 'kv__k', text: k }), el('span', { class: 'kv__v', text: v })]); }
+
+  function pause() {
+    const B = BT.get();
+    if (!running || paused || !B) return;
+    paused = true;
+    BT.setMove(0);
+    const actions = [
+      UI.btn('Continuar', modalThen(resume), 'btn--primary', 'play'),
+      UI.btn('Reiniciar', modalThen(function () { abandon(); startBattle(B.L.id); })),
+      UI.btn('Abandonar', modalThen(function () { abandon(); open('map'); })),
+      UI.btn('Ganar ya (pruebas)', modalThen(function () { resume(); BT.debugWin(); }), 'btn--ghost')
+    ];
+    UI.modal([
+      el('h3', { class: 'win__title', text: 'PAUSA' }),
+      el('p', { class: 'win__text', text: 'Puerta ' + B.L.id + ' · ' + B.L.name }),
+      el('div', { class: 'win__actions win__actions--col' }, actions)
+    ], { onClose: runAfterModal(resume) });
+  }
+
+  function resume() { paused = false; last = performance.now(); }
+
+  /** Salir a mitad: cuenta como derrota, pero el oro recogido se queda (como en el original). */
+  function abandon() {
+    const B = BT.get();
+    if (B && !B.over) {
+      S.applyResult({ win: false, reason: 'abandon', stars: 0, levelId: B.L.id, gold: Math.round(B.gold), kills: B.kills, raised: B.raised, time: B.t, xp: B.xp });
+    }
+    stopBattle();
+  }
+
+  function showTutorial() {
+    paused = true;
+    const tip = function (iconName, text) { return el('li', {}, [U.icon(iconName, 20), el('span', { text: text })]); };
+    UI.modal([
+      el('p', { class: 'sys-tag', text: 'SISTEMA' }),
+      el('h3', { class: 'win__title', text: 'Has sido elegido como Jugador' }),
+      el('ul', { class: 'tips' }, [
+        tip('right', 'Mantén ◀ ▶ (o el dedo sobre el campo) para mover a Jinwoo. Ataca solo.'),
+        tip('army', 'Toca las sombras de abajo para invocarlas. Cuestan maná, que sube solo.'),
+        tip('gate', 'Los enemigos sueltan oro y cristales de maná: pasa por encima para recogerlos.'),
+        tip('daggers', 'Tus habilidades están a la derecha y se recargan con el tiempo.'),
+        tip('lock', 'Si Jinwoo cae o se rompe la Barrera, pierdes. Retírate para curarte.')
+      ]),
+      el('div', { class: 'win__actions' }, [UI.btn('¡A cazar!', modalThen(null), 'btn--primary')])
+    ], {
+      onClose: runAfterModal(function () {
+        S.get().flags.tutorial = true;
+        S.commit('flags');
+        resume();
+      })
+    });
+  }
+
+  function updateSpeedBtn() {
+    const b = UI.$.btnSpeed;
+    b.textContent = 'x' + speed;
+    b.classList.toggle('is-on', speed > 1);
+  }
+
+  function vibrate(p) {
+    if (!S.get().settings.vibrate || !navigator.vibrate) return;
+    // Chrome solo deja vibrar tras un toque del jugador; sin él, solo ensucia la consola.
+    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+    const now = performance.now();
+    if (now - lastVibe < 120) return;
+    lastVibe = now;
+    try { navigator.vibrate(p); } catch (e) { /* sin vibración */ }
+  }
+
+  function enterFullscreen() {
+    const d = document.documentElement;
+    const lock = function () {
+      try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(function () {}); } catch (e) { /* */ }
+    };
+    if (document.fullscreenElement || !d.requestFullscreen) { lock(); return; }
+    try { d.requestFullscreen({ navigationUI: 'hide' }).then(lock).catch(function () {}); } catch (e) { /* */ }
+  }
+
+  function resize() {
+    if (!canvas) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);       // más de 2 no se nota y cuesta batería
+    canvas.width = Math.max(1, Math.round(canvas.clientWidth * dpr));
+    canvas.height = Math.max(1, Math.round(canvas.clientHeight * dpr));
+    mm.width = Math.max(1, Math.round(mm.clientWidth * dpr));
+    mm.height = Math.max(1, Math.round(mm.clientHeight * dpr));
+  }
+
+  /* ============================================================
+     Controles
+     ============================================================ */
+
+  function bindHold(btn, key) {
+    const down = function (ev) {
+      ev.preventDefault();
+      SFX.unlock();
+      try { btn.setPointerCapture(ev.pointerId); } catch (e) { /* */ }
+      held[key] = true;
+      btn.classList.add('is-down');
+    };
+    const up = function () { held[key] = false; btn.classList.remove('is-down'); };
+    btn.addEventListener('pointerdown', down);
+    btn.addEventListener('pointerup', up);
+    btn.addEventListener('pointercancel', up);
+    btn.addEventListener('lostpointercapture', up);
+    btn.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
+  }
+
+  function bindField() {
+    const toWorld = function (ev) {
+      const r = canvas.getBoundingClientRect();
+      return (ev.clientX - r.left) * (R.VIEW_H / r.height);
+    };
+    canvas.addEventListener('pointerdown', function (ev) {
+      if (UI.current() !== 'battle') return;
+      SFX.unlock();
+      touchMove.active = true; touchMove.id = ev.pointerId; touchMove.x = toWorld(ev);
+      try { canvas.setPointerCapture(ev.pointerId); } catch (e) { /* */ }
+    });
+    canvas.addEventListener('pointermove', function (ev) {
+      if (touchMove.active && ev.pointerId === touchMove.id) touchMove.x = toWorld(ev);
+    });
+    const end = function (ev) { if (ev.pointerId === touchMove.id) touchMove.active = false; };
+    canvas.addEventListener('pointerup', end);
+    canvas.addEventListener('pointercancel', end);
+  }
+
+  function bindKeys() {
+    document.addEventListener('keydown', function (ev) {
+      if (UI.current() !== 'battle' || ev.repeat && !/Arrow|Key[AD]/.test(ev.code)) return;
+      const B = BT.get();
+      if (!B) return;
+      if (ev.code === 'ArrowLeft' || ev.code === 'KeyA') held.kl = true;
+      else if (ev.code === 'ArrowRight' || ev.code === 'KeyD') held.kr = true;
+      else if (/^Digit[1-9]$/.test(ev.code)) { const id = B.deck[Number(ev.code.slice(5)) - 1]; if (id) summon(id); }
+      else if (ev.code === 'KeyQ' && B.skills[0]) cast(B.skills[0]);
+      else if (ev.code === 'KeyE' && B.skills[1]) cast(B.skills[1]);
+      else if (ev.code === 'Space' || ev.code === 'KeyP' || ev.code === 'Escape') {
+        ev.preventDefault();
+        if (UI.isModalOpen()) { if (paused && running) UI.closeModal(); } else pause();
+      } else return;
+      ev.preventDefault();
+    });
+    document.addEventListener('keyup', function (ev) {
+      if (ev.code === 'ArrowLeft' || ev.code === 'KeyA') held.kl = false;
+      if (ev.code === 'ArrowRight' || ev.code === 'KeyD') held.kr = false;
+    });
+  }
+
+  function bind() {
+    document.querySelectorAll('[data-go]').forEach(function (b) {
+      b.addEventListener('click', function () { SFX.unlock(); SFX.play('click'); open(b.getAttribute('data-go')); });
+    });
+    document.querySelectorAll('[data-back]').forEach(function (b) {
+      b.addEventListener('click', function () { SFX.play('click'); handleBack(); });
+    });
+    UI.$.modal.addEventListener('click', function (ev) {
+      // tocar fuera de la ventana no cierra nada en batalla (evita salir sin querer)
+      if (ev.target === UI.$.modal && UI.current() !== 'battle') UI.closeModal();
+    });
+    bindHold(UI.$.btnLeft, 'left');
+    bindHold(UI.$.btnRight, 'right');
+    UI.$.btnPause.addEventListener('click', function () { pause(); });
+    UI.$.btnSpeed.addEventListener('click', function () {
+      speed = speed === 1 ? 2 : 1;
+      S.get().settings.speed = speed;
+      S.commit('settings');
+      updateSpeedBtn();
+    });
+    bindField();
+    bindKeys();
+    window.addEventListener('resize', resize);
+    window.addEventListener('orientationchange', function () { setTimeout(resize, 200); });
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden && running && !paused) {
+        const B = BT.get();
+        if (B && !B.over) pause();
+      }
+    });
+    S.subscribe(function (type) {
+      if (type === 'saveError') UI.toast('No se ha podido guardar la partida: el almacenamiento está lleno.', 'warn');
+    });
+  }
+
+  /* ============================================================
+     Instalación y service worker
+     ============================================================ */
+
+  /* Chrome Android (≤157) dice «ya está instalada» en su menú si hay OTRA app
+     instalada en alexlobar.github.io. beforeinstallprompt sí mira la carpeta:
+     se guarda y se ofrece con un botón propio (PWA-Android-ya-instalada.md). */
+  function listenInstall() {
+    const btn = UI.$.installBtn;
+    window.addEventListener('beforeinstallprompt', function (ev) {
+      ev.preventDefault();
+      installPrompt = ev;
+      btn.hidden = false;
+    });
+    btn.addEventListener('click', function () {
+      if (!installPrompt) return;
+      const ev = installPrompt;
+      installPrompt = null;
+      btn.hidden = true;
+      ev.prompt();
+      if (ev.userChoice) ev.userChoice.catch(function () {});
+    });
+    window.addEventListener('appinstalled', function () {
+      installPrompt = null;
+      btn.hidden = true;
+      requestPersist();
+    });
+  }
+
+  function linkManifest() {
+    if (!/^https?:$/.test(location.protocol)) return;     // con file:// da error en consola
+    document.head.appendChild(el('link', { rel: 'manifest', href: 'manifest.json' }));
+  }
+
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') return;
+    if (navigator.serviceWorker.controller) {
+      let reloading = false;
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (reloading) return;
+        reloading = true;
+        // A mitad de batalla no se recarga: se espera a que termine.
+        if (running) reloadPending = true; else location.reload();
+      });
+    }
+    navigator.serviceWorker.register('sw.js').catch(function () { /* sin offline, el juego sigue */ });
+  }
+
+  function requestPersist() {
+    if (!navigator.storage || !navigator.storage.persist) return;
+    navigator.storage.persisted().then(function (yes) { return yes || navigator.storage.persist(); }).catch(function () {});
+  }
+
+  function checkBuildMatch() {
+    const build = document.documentElement.getAttribute('data-build');
+    if (build !== U.VERSION || UI.missing.length) {
+      UI.toast('El navegador ha mezclado dos versiones. Cierra el juego y ábrelo otra vez (o recarga forzando).', 'warn');
+      if (UI.missing.length) console.warn('Faltan elementos en el HTML:', UI.missing);
+    }
+  }
+
+  /* ============================================================
+     Arranque
+     ============================================================ */
+
+  function boot() {
+    UI.init();
+    canvas = UI.$.cv;
+    ctx = canvas.getContext('2d');
+    mm = UI.$.minimap;
+    mmCtx = mm.getContext('2d');
+    const status = S.load();
+    SFX.setEnabled(S.get().settings.sound);
+    bind();
+    listenInstall();
+    linkManifest();
+    registerServiceWorker();
+    requestPersist();
+    open('title');
+    if (status === 'corrupt') UI.toast('La partida guardada estaba dañada: se ha guardado una copia y se empieza de cero.', 'warn');
+    else if (status === 'blocked') UI.toast('Este navegador no deja guardar: la partida no se conservará.', 'warn');
+    checkBuildMatch();
+  }
+
+  function showStartupError(err) {
+    document.body.textContent = '';
+    document.body.appendChild(el('div', { class: 'fatal' }, [
+      el('h1', { text: 'El juego no ha podido arrancar' }),
+      el('p', { text: 'Tu partida sigue guardada. No borres los datos del navegador. Prueba a cerrar y abrir de nuevo; si sigue igual, copia este error:' }),
+      el('pre', { text: String(err && (err.stack || err.message) || err) })
+    ]));
+  }
+
+  function start() {
+    try { boot(); }
+    catch (err) { console.error(err); showStartupError(err); }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+
+  return { open: open, startBattle: startBattle, pause: pause };
+})();

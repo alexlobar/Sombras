@@ -1,0 +1,19 @@
+{
+  "name": "Ejército de Sombras",
+  "short_name": "Sombras",
+  "description": "Juego personal de defensa en carril: un cazador, su ejército de sombras y las Puertas que se abren.",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#04060d",
+  "theme_color": "#04060d",
+  "categories": ["games"],
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
