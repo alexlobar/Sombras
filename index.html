@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es" data-build="0.1.0">
+<html lang="es" data-build="0.1.5">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
@@ -25,9 +25,11 @@
           <p class="title-kicker">[ SISTEMA ]</p>
           <h1 class="title">Ejército<br>de Sombras</h1>
           <p class="title-sub">Alpha <span id="titleVersion"></span> · proyecto personal</p>
+          <button class="newsbtn" type="button" data-go="news">Novedades <span class="newsbtn__tag" id="newsBadge" hidden>NUEVO</span></button>
         </div>
         <nav class="title-menu">
           <button class="btn btn--primary btn--big" type="button" data-go="map">Entrar en una Puerta</button>
+          <button class="btn btn--daily" type="button" data-go="daily" id="dailyBtn" hidden>Misión diaria <span class="badge" id="dailyBadge" hidden></span></button>
           <button class="btn" type="button" data-go="hero">Ventana de estado <span class="badge" id="pointsBadge" hidden></span></button>
           <button class="btn" type="button" data-go="army">Sombras y mejoras</button>
           <button class="btn" type="button" data-go="settings">Ajustes</button>
@@ -85,6 +87,26 @@
         <span class="bar__gold"><span class="coin" aria-hidden="true"></span><span data-gold></span></span>
       </header>
       <div class="scroll"><div class="cols" id="settingsBody"></div></div>
+    </section>
+
+    <!-- ========== Misión diaria ========== -->
+    <section class="screen" id="scr-daily">
+      <header class="bar">
+        <button class="iconbtn" type="button" data-back aria-label="Volver"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg></button>
+        <h2>Misión diaria</h2>
+        <span class="bar__gold"><span class="coin" aria-hidden="true"></span><span data-gold></span></span>
+      </header>
+      <div class="scroll"><div class="daily" id="dailyBody"></div></div>
+    </section>
+
+    <!-- ========== Novedades ========== -->
+    <section class="screen" id="scr-news">
+      <header class="bar">
+        <button class="iconbtn" type="button" data-back aria-label="Volver"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg></button>
+        <h2>Novedades</h2>
+        <span class="bar__gold"><span class="coin" aria-hidden="true"></span><span data-gold></span></span>
+      </header>
+      <div class="scroll"><div class="news" id="newsBody"></div></div>
     </section>
 
     <!-- ========== Batalla ========== -->

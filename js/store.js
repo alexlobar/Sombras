@@ -5,7 +5,7 @@
 window.ES = window.ES || {};
 ES.store = (function () {
   'use strict';
-  const D = ES.data;
+  const D = ES.data, U = ES.utils;
 
   // Todas las apps de alexlobar.github.io comparten localStorage (5 MB entre
   // todas): la clave lleva el nombre del juego para no pisar a las demás.
@@ -35,8 +35,15 @@ ES.store = (function () {
       upgrades: { barrera: 1, cristal: 1, centinelas: 0, botin: 1 },
       levels: {},                           // { "3": { stars, clears } }
       stats: { battles: 0, wins: 0, losses: 0, kills: 0, raised: 0, playSec: 0 },
+      hunt: {},                             // enemigos abatidos por tipo (para extraer sombras comunes)
+      hunter: '',                           // cazador aliado elegido ('' = ninguno)
+      weapon: 'daga',                       // arma de Jinwoo
+      castle: { best: 0 },                  // piso más alto superado del Castillo del Demonio
+      // Misión diaria: día (AAAA-MM-DD local), sus 3 tareas, si se completó (y qué dio)
+      // y el día en que está abierta la Zona de penalización
+      daily: { day: '', tasks: [], done: false, reward: null, penalty: '', penaltyDone: false },
       settings: { sound: true, vibrate: true, numbers: true, fullscreen: true, speed: 1 },
-      flags: { tutorial: false },
+      flags: { tutorial: false, news: '' },
       lastBackup: ''
     };
   }
@@ -98,6 +105,35 @@ ES.store = (function () {
 
     const st = raw.stats || {};
     Object.keys(s.stats).forEach(function (k) { s.stats[k] = int(st[k], 0, 0, 1e12); });
+    if (raw.hunt && typeof raw.hunt === 'object') {
+      Object.keys(D.ENEMIES).forEach(function (k) {
+        if (raw.hunt[k] != null) s.hunt[k] = int(raw.hunt[k], 0, 0, 1e9);
+      });
+    }
+    s.castle.best = int(raw.castle && raw.castle.best, 0, 0, 9999);
+    // Cazador y arma: solo si de verdad están disponibles con este progreso
+    s.hunter = D.HUNTERS[raw.hunter] && hunterOpenIn(s, raw.hunter) ? raw.hunter : '';
+    s.weapon = D.WEAPONS[raw.weapon] && weaponOpenIn(s, raw.weapon) ? raw.weapon : 'daga';
+
+    const dy = raw.daily;
+    if (dy && typeof dy === 'object') {
+      const isDay = function (v) { return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v); };
+      s.daily.day = isDay(dy.day) ? dy.day : '';
+      if (Array.isArray(dy.tasks)) {
+        s.daily.tasks = dy.tasks.filter(function (t) { return t && D.DAILY_TASKS[t.k]; }).slice(0, 3).map(function (t) {
+          const goal = int(t.goal, 1, 1, 1e6);
+          return { k: t.k, goal: goal, n: int(t.n, 0, 0, goal) };
+        });
+      }
+      s.daily.done = bool(dy.done, false);
+      if (dy.reward && typeof dy.reward === 'object') {
+        s.daily.reward = { gold: int(dy.reward.gold, 0, 0, 1e7), points: int(dy.reward.points, 0, 0, 99),
+          box: typeof dy.reward.box === 'string' ? dy.reward.box.slice(0, 80) : '' };
+      }
+      s.daily.penalty = isDay(dy.penalty) ? dy.penalty : '';
+      s.daily.penaltyDone = bool(dy.penaltyDone, false);
+      if (!s.daily.tasks.length) s.daily.day = '';          // sin tareas válidas: se vuelve a sortear
+    }
 
     const se = raw.settings || {};
     s.settings.sound = bool(se.sound, true);
@@ -107,6 +143,8 @@ ES.store = (function () {
     s.settings.speed = se.speed === 2 ? 2 : 1;
 
     s.flags.tutorial = bool(raw.flags && raw.flags.tutorial, false);
+    // Última versión cuyas Novedades se han mirado ('' = ninguna)
+    s.flags.news = raw.flags && typeof raw.flags.news === 'string' ? raw.flags.news.slice(0, 20) : '';
     s.lastBackup = typeof raw.lastBackup === 'string' ? raw.lastBackup.slice(0, 30) : '';
     return s;
   }
@@ -155,10 +193,121 @@ ES.store = (function () {
 
   /* ---------- Reglas de progreso ---------- */
 
+  function clearedIn(s, id) { const r = s.levels[id]; return !!(r && r.clears > 0); }
+  /** Los cazadores aliados se ganan al despejar su Puerta (también vale para partidas antiguas). */
+  function hunterOpenIn(s, id) { return clearedIn(s, D.HUNTERS[id].gate); }
+  function weaponOpenIn(s, id) {
+    if (id === 'kasaka') return clearedIn(s, 12);
+    if (id === 'baran') return s.castle.best >= 20;
+    return id === 'daga';
+  }
+  function hunterOpen(id) { return hunterOpenIn(state, id); }
+  function weaponOpen(id) { return weaponOpenIn(state, id); }
+
   function isLevelOpen(id) {
-    if (id === 1) return true;
-    const prev = state.levels[id - 1];
-    return !!(prev && prev.clears > 0);
+    const L = D.level(id);
+    if (L && L.penalty) return penaltyId() === id;
+    if (L && L.floor) return clearedIn(state, D.CASTLE_GATE) && L.floor <= state.castle.best + 1;
+    const req = L ? D.gateReq(L) : id - 1;
+    if (req <= 0) return true;
+    return clearedIn(state, req);
+  }
+  /** Siguiente piso del Castillo por jugar (0 si aún no se ha abierto). */
+  function nextFloor() { return clearedIn(state, D.CASTLE_GATE) ? state.castle.best + 1 : 0; }
+
+  /* ---------- Misión diaria ---------- */
+
+  function todayKey(d) {
+    d = d || new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function dailyOpen() { return clearedIn(state, 1); }
+  /** Progreso para escalar cifras: Puertas normales despejadas (0–10). */
+  function progressP() {
+    let n = 0;
+    D.LEVELS.forEach(function (L) { if (!L.special && clearedIn(state, L.id)) n++; });
+    return n;
+  }
+  function dailyAllowed(k) {
+    const need = D.DAILY_TASKS[k].need;
+    if (need === 'levantate') return !!state.skills.levantate;
+    if (need === 'hunter') return D.HUNTER_ORDER.some(function (id) { return hunterOpenIn(state, id); });
+    if (need === 'floors') return clearedIn(state, D.CASTLE_GATE);
+    return true;
+  }
+  function makeTasks(day) {
+    const rnd = U.seeded(Number(day.replace(/-/g, '')) || 1);
+    const P = progressP();
+    const pool = D.DAILY_ORDER.filter(function (k) { return k !== 'kills' && dailyAllowed(k); });
+    const picks = ['kills'];
+    while (picks.length < 3 && pool.length) picks.push(pool.splice(Math.floor(rnd() * pool.length), 1)[0]);
+    return picks.map(function (k) { return { k: k, goal: D.DAILY_TASKS[k].goal(P), n: 0 }; });
+  }
+  /**
+   * Cambia de día si hace falta. Si la misión del último día jugado quedó sin
+   * completar, hoy se abre la Zona de penalización. Devuelve true si ha sorteado.
+   */
+  function rollDaily() {
+    if (!state || !dailyOpen()) return false;
+    const today = todayKey(), d = state.daily;
+    if (d.day === today) return false;
+    if (d.day && !d.done) { d.penalty = today; d.penaltyDone = false; }
+    else if (d.penalty !== today) { d.penalty = ''; d.penaltyDone = false; }
+    d.day = today; d.done = false; d.reward = null;
+    d.tasks = makeTasks(today);
+    save();
+    return true;
+  }
+  /** id de la Zona de penalización si está abierta hoy y no la has superado (0 si no). */
+  function penaltyId() {
+    const d = state.daily;
+    if (!dailyOpen() || d.penalty !== todayKey() || d.penaltyDone) return 0;
+    return D.penaltyZone(progressP()).id;
+  }
+  /** Lo que cuenta cada batalla para cada tipo de tarea. */
+  function dailyCounts(r, L) {
+    return {
+      kills: r.kills || 0, summons: r.summons || 0, skills: r.casts || 0, raised: r.raised || 0,
+      ally: r.allyCalls || 0, boss: r.bossKills || 0,
+      wins: r.win ? 1 : 0, stars: r.win && r.stars === 3 ? 1 : 0, floor: r.win && L.floor ? 1 : 0
+    };
+  }
+  /** Entrega la recompensa: oro, puntos de estado y una caja aleatoria (sorteada con el día). */
+  function grantDaily() {
+    const d = state.daily;
+    const base = D.dailyReward(progressP());
+    const rnd = U.seeded(Number(d.day.replace(/-/g, '')) * 3 + 11);
+    const roll = rnd();
+    let box, gold = base.gold, points = base.points;
+    if (roll < 0.4) { gold += Math.round(base.gold * 0.5); box = '+' + Math.round(base.gold * 0.5) + ' de oro'; }
+    else if (roll < 0.75) { const xp = Math.round(D.xpNeed(state.hero.level) * 0.4); addXp(xp); box = '+' + xp + ' de experiencia'; }
+    else { points += 1; box = '+1 punto de estado'; }
+    state.gold += gold;
+    state.hero.points += points;
+    d.done = true;
+    d.reward = { gold: gold, points: points, box: box };
+    return d.reward;
+  }
+  /** Suma la batalla a la misión. Devuelve qué mostrar (null si no hay misión o ya estaba hecha). */
+  function dailyProgress(r, L) {
+    const d = state.daily;
+    if (!dailyOpen() || d.done || d.day !== todayKey() || !d.tasks.length) return null;
+    const c = dailyCounts(r, L);
+    d.tasks.forEach(function (t) { t.n = Math.min(t.goal, t.n + (c[t.k] || 0)); });
+    const complete = d.tasks.every(function (t) { return t.n >= t.goal; });
+    const reward = complete ? grantDaily() : null;
+    return { tasks: d.tasks.map(function (t) { return { k: t.k, goal: t.goal, n: t.n }; }), reward: reward };
+  }
+
+  function setHunter(id) {
+    state.hunter = id && D.HUNTERS[id] && hunterOpen(id) ? id : '';
+    commit('deck');
+  }
+  function setWeapon(id) {
+    if (!D.WEAPONS[id] || !weaponOpen(id)) return false;
+    state.weapon = id;
+    commit('hero');
+    return true;
   }
 
   /** Suma XP al cazador; devuelve cuántos niveles ha subido. */
@@ -236,10 +385,24 @@ ES.store = (function () {
    */
   function applyResult(r) {
     const s = state;
-    const L = D.LEVELS.find(function (l) { return l.id === r.levelId; });
-    const rec = s.levels[r.levelId] || { stars: 0, clears: 0 };
+    const L = D.level(r.levelId);
+    rollDaily();                                     // por si la batalla ha cruzado la medianoche
+    const rec = L.penalty ? { stars: 0, clears: 1 }
+      : L.floor ? { stars: 0, clears: L.floor <= s.castle.best ? 1 : 0 } : s.levels[r.levelId] || { stars: 0, clears: 0 };
     const first = r.win && rec.clears === 0;
-    const out = { first: first, units: [], skills: [], cls: '', bonus: 0, ups: 0 };
+    const out = { first: first, units: [], skills: [], cls: '', bonus: 0, ups: 0, hunted: [], hunters: [], weapon: '', record: 0,
+      points: 0, penalty: false, daily: null, dailyOpened: false };
+
+    // Las bajas cuentan aunque se pierda; al llegar a la cifra, la sombra se extrae sola.
+    if (r.killsBy) {
+      Object.keys(r.killsBy).forEach(function (k) {
+        if (D.ENEMIES[k]) s.hunt[k] = (s.hunt[k] || 0) + int(r.killsBy[k], 0, 0, 1e6);
+      });
+    }
+    D.UNIT_ORDER.forEach(function (id) {
+      const hu = D.UNITS[id].hunt;
+      if (hu && (s.hunt[hu.foe] || 0) >= hu.n && unlockUnit(id)) { out.units.push(id); out.hunted.push(id); }
+    });
 
     s.stats.battles += 1;
     s.stats.kills += r.kills;
@@ -248,19 +411,44 @@ ES.store = (function () {
     if (r.win) {
       s.stats.wins += 1;
       out.bonus = first ? L.reward : Math.round(L.reward / 2);
-      rec.clears += 1;
-      rec.stars = Math.max(rec.stars, r.stars);
-      s.levels[r.levelId] = rec;
+      if (L.penalty) {
+        // Has aguantado en la Zona de penalización: premio completo y puntos de estado
+        out.bonus = L.reward;
+        out.points = L.points;
+        out.penalty = true;
+        s.hero.points += L.points;
+        s.daily.penaltyDone = true;
+      } else if (L.floor) {
+        if (L.floor > s.castle.best) { s.castle.best = L.floor; out.record = L.floor; }
+      } else {
+        rec.clears += 1;
+        rec.stars = Math.max(rec.stars, r.stars);
+        s.levels[r.levelId] = rec;
+      }
       if (first && L.unlock) {
         if (L.unlock.unit && unlockUnit(L.unlock.unit)) out.units.push(L.unlock.unit);
         if (L.unlock.skill && unlockSkill(L.unlock.skill)) out.skills.push(L.unlock.skill);
         if (L.unlock.cls) { s.hero.cls = L.unlock.cls; out.cls = L.unlock.cls; }
+        // Arma nueva: se equipa sola si es mejor que la que llevas
+        if (L.unlock.weapon && weaponOpen(L.unlock.weapon)) {
+          out.weapon = L.unlock.weapon;
+          if (D.WEAPONS[L.unlock.weapon].dmg > D.WEAPONS[s.weapon].dmg) s.weapon = L.unlock.weapon;
+        }
+      }
+      if (first && !L.special) {
+        D.HUNTER_ORDER.forEach(function (id) {
+          if (D.HUNTERS[id].gate === L.id) { out.hunters.push(id); if (!s.hunter) s.hunter = id; }
+        });
       }
       if (r.extracted && unlockUnit(r.extracted)) out.units.push(r.extracted);
     } else {
       s.stats.losses += 1;
     }
     s.gold += r.gold + out.bonus;
+    // Misión diaria: suma esta batalla; si es la primera vez que se abre (Puerta 1), se sortea
+    const hadDaily = s.daily.day === todayKey();
+    out.daily = dailyProgress(r, L);
+    if (!hadDaily && rollDaily()) out.dailyOpened = true;
     // La XP ya se ha ido sumando durante la batalla (los niveles suben en
     // directo); aquí solo se guarda.
     save(true);
@@ -308,6 +496,9 @@ ES.store = (function () {
     KEY: KEY, load: load, save: save, get: get, subscribe: subscribe, commit: commit,
     isLevelOpen: isLevelOpen, addXp: addXp, spendPoint: spendPoint, upgradeUnit: upgradeUnit, upgrade: upgrade,
     unlockUnit: unlockUnit, unlockSkill: unlockSkill, setDeck: setDeck, setLoadout: setLoadout,
+    hunterOpen: hunterOpen, weaponOpen: weaponOpen, setHunter: setHunter, setWeapon: setWeapon, nextFloor: nextFloor,
+    todayKey: todayKey, dailyOpen: dailyOpen, rollDaily: rollDaily, penaltyId: penaltyId, progressP: progressP,
+    dailyCounts: dailyCounts,
     applyResult: applyResult, exportText: exportText, importText: importText, markBackup: markBackup,
     reset: reset, storageUse: storageUse, canSave: function () { return canSave; },
     lastError: function () { return lastError; }

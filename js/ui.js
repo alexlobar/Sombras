@@ -10,8 +10,9 @@ ES.ui = (function () {
   const el = U.el;
 
   const IDS = [
-    'scr-title', 'scr-map', 'scr-prep', 'scr-hero', 'scr-army', 'scr-settings', 'scr-battle',
+    'scr-title', 'scr-map', 'scr-prep', 'scr-hero', 'scr-army', 'scr-settings', 'scr-news', 'scr-battle',
     'gateList', 'prepBody', 'prepGo', 'heroBody', 'armyBody', 'settingsBody', 'titleVersion', 'pointsBadge', 'installBtn',
+    'newsBody', 'newsBadge', 'scr-daily', 'dailyBody', 'dailyBtn', 'dailyBadge',
     'cv', 'minimap', 'hudHp', 'hudLevel', 'hudBase', 'hudWave', 'hudBoss', 'hudBossName', 'hudBossHp',
     'hudGold', 'hudMana', 'hudPop', 'unitBar', 'skillBar', 'btnLeft', 'btnRight', 'btnPause', 'btnSpeed',
     'banner', 'modal', 'modalBox', 'sysmsgs', 'toast'
@@ -145,62 +146,205 @@ ES.ui = (function () {
 
   function renderTitle() {
     $.titleVersion.textContent = 'v' + U.VERSION;
+    $.newsBadge.hidden = S.get().flags.news === U.VERSION;
+    // Misión diaria: «1/3» mientras está a medias, «!» si hoy toca la Zona de penalización
+    const open = S.dailyOpen();
+    $.dailyBtn.hidden = !open;
+    if (open) {
+      const d = S.get().daily, pen = S.penaltyId();
+      const doneN = d.tasks.filter(function (t) { return t.n >= t.goal; }).length;
+      $.dailyBadge.hidden = d.done && !pen;
+      $.dailyBadge.textContent = pen ? '!' : doneN + '/' + d.tasks.length;
+      $.dailyBadge.classList.toggle('badge--warn', !!pen);
+    }
     refreshGold();
+  }
+
+  /** Horas y minutos que faltan para medianoche (cuando cambia la misión). */
+  function untilMidnight() {
+    const now = new Date(), end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const m = Math.max(1, Math.ceil((end - now) / 60000));
+    return (m >= 60 ? Math.floor(m / 60) + ' h ' : '') + (m % 60) + ' min';
+  }
+
+  /** Misión diaria: ventana del Sistema con las 3 tareas y, si toca, la Zona de penalización. */
+  function renderDaily(onPenalty) {
+    const body = $.dailyBody;
+    body.textContent = '';
+    if (!S.dailyOpen()) {
+      body.appendChild(el('p', { class: 'sec-note', text: 'Despeja la Puerta 1 para que el Sistema empiece a asignarte misiones diarias.' }));
+      return;
+    }
+    const d = S.get().daily;
+    const rw = D.dailyReward(S.progressP());
+    const rows = d.tasks.map(function (t) {
+      const ok = t.n >= t.goal;
+      return el('li', { class: 'daily__task' + (ok ? ' is-done' : '') }, [
+        el('span', { class: 'daily__label', text: D.DAILY_TASKS[t.k].label }),
+        el('span', { class: 'daily__count', text: '[' + U.fmt(t.n) + '/' + U.fmt(t.goal) + ']' }),
+        el('span', { class: 'daily__check', text: ok ? '✓' : '' }),
+        el('span', { class: 'daily__bar' }, el('i', { style: 'width:' + Math.round(100 * t.n / t.goal) + '%' }))
+      ]);
+    });
+    body.appendChild(el('article', { class: 'win daily__win' + (d.done ? ' is-done' : '') }, [
+      el('p', { class: 'sys-tag', text: 'SISTEMA' }),
+      el('h3', { class: 'daily__title', text: '[Misión diaria: ' + D.DAILY_TITLE + ']' }),
+      el('p', { class: 'daily__sub', text: 'Objetivos de hoy' }),
+      el('ul', { class: 'daily__list' }, rows),
+      d.done
+        ? el('p', { class: 'daily__ok', text: '¡Misión completada! Has recibido ' + U.fmt(d.reward.gold) + ' de oro, ' + d.reward.points + ' puntos de estado y la caja: ' + d.reward.box + '.' })
+        : el('p', { class: 'daily__reward', text: 'Recompensa: ' + U.fmt(rw.gold) + ' de oro, ' + rw.points + ' puntos de estado y una caja aleatoria. Se entrega sola al completar las tres tareas.' }),
+      !d.done ? el('p', { class: 'daily__warn', text: 'AVISO: si no completas la misión diaria, el Sistema te enviará mañana a la Zona de penalización.' }) : null,
+      el('p', { class: 'daily__time', text: 'Nueva misión en ' + untilMidnight() + '. Todo cuenta: abandonar o perder también suma.' })
+    ]));
+
+    const pen = S.penaltyId();
+    if (pen) {
+      const L = D.level(pen);
+      // Va arriba: es lo urgente del día
+      body.insertBefore(el('article', { class: 'win daily__pen' }, [
+        el('p', { class: 'sys-tag sys-tag--warn', text: '¡ALERTA!' }),
+        el('h3', { class: 'daily__title', text: 'Zona de penalización' }),
+        el('p', { class: 'win__text', text: L.desc }),
+        el('p', { class: 'daily__reward', text: 'Si aguantas: ' + L.reward + ' de oro y ' + L.points + ' punto de estado. Si caes no pierdes nada y puedes volver a intentarlo hoy.' }),
+        el('div', { class: 'win__actions' }, [btn('Entrar en la zona', function () { onPenalty(pen); }, 'btn--danger')])
+      ]), body.firstChild);
+    } else if (d.penalty === S.todayKey() && d.penaltyDone) {
+      body.appendChild(el('p', { class: 'sec-note', text: 'Has superado la Zona de penalización de hoy.' }));
+    }
+  }
+
+  const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  function longDate(iso) {
+    const p = String(iso).split('-').map(Number);
+    return p.length === 3 && p[1] >= 1 && p[1] <= 12 ? p[2] + ' de ' + MONTHS[p[1] - 1] + ' de ' + p[0] : String(iso);
+  }
+
+  /** Novedades: una ventana por versión, la más nueva arriba. seenBefore = la última que ya habías mirado. */
+  function renderNews(seenBefore) {
+    const body = $.newsBody;
+    body.textContent = '';
+    body.appendChild(el('p', { class: 'sec-note', text: 'Lo que trae cada versión del juego. La que tienes ahora es la v' + U.VERSION + '.' }));
+    let older = false;
+    D.CHANGELOG.forEach(function (c) {
+      if (c.v === seenBefore) older = true;
+      // Sin registro (partidas de antes de la 0.1.4): solo la versión instalada sale como nueva
+      const isNew = !older && (seenBefore ? true : c.v === U.VERSION);
+      const cur = c.v === U.VERSION;
+      body.appendChild(el('article', { class: 'win news__item' + (isNew ? ' is-new' : '') + (cur ? ' is-current' : '') }, [
+        el('div', { class: 'news__head' }, [
+          el('span', { class: 'news__ver', text: 'v' + c.v }),
+          isNew ? el('span', { class: 'newsbtn__tag', text: 'NUEVO' }) : null,
+          cur ? el('span', { class: 'news__cur', text: 'instalada' }) : null,
+          el('span', { class: 'news__date', text: longDate(c.date) })
+        ]),
+        el('h3', { class: 'news__title', text: c.title }),
+        el('ul', { class: 'news__list' }, c.items.map(function (t) { return el('li', { text: t }); }))
+      ]));
+    });
   }
 
   function renderMap(onPick) {
     const s = S.get();
     const list = $.gateList;
     list.textContent = '';
+    // Zona de penalización del día (si la hay): arriba del todo
+    const pen = S.penaltyId();
+    if (pen) {
+      const PL = D.level(pen);
+      list.appendChild(el('button', {
+        class: 'gate is-special is-penalty', type: 'button', style: '--rk:' + D.RANK_COLOR[PL.rank],
+        onclick: function () { onPick(pen); }
+      }, [
+        el('span', { class: 'gate__rank', text: '!' }),
+        el('span', { class: 'gate__info' }, [
+          el('span', { class: 'gate__num', text: 'Solo hoy · Penalización' }),
+          el('span', { class: 'gate__name', text: 'Zona de penalización' })
+        ]),
+        el('span', { class: 'gate__floor', text: Math.round(PL.survive / 60) + ':00' })
+      ]));
+    }
     D.LEVELS.forEach(function (L) {
       const open = S.isLevelOpen(L.id);
       const rec = s.levels[L.id];
       const clear = rec && rec.clears > 0;
       list.appendChild(el('button', {
-        class: 'gate' + (open ? '' : ' is-locked') + (clear ? ' is-clear' : '') + (L.red ? ' is-red' : ''),
+        class: 'gate' + (open ? '' : ' is-locked') + (clear ? ' is-clear' : '') + (L.red ? ' is-red' : '') + (L.special ? ' is-special' : ''),
         type: 'button', style: '--rk:' + D.RANK_COLOR[L.rank],
         onclick: function () {
           if (open) onPick(L.id);
-          else toast('Despeja antes la Puerta ' + (L.id - 1));
+          else toast('Despeja antes la Puerta ' + D.gateReq(L));
         }
       }, [
         el('span', { class: 'gate__rank', text: L.rank }),
         el('span', { class: 'gate__info' }, [
-          el('span', { class: 'gate__num', text: 'Puerta ' + L.id + (L.red ? ' · Roja' : '') + (L.extract ? ' · Jefe' : '') }),
+          el('span', { class: 'gate__num', text: D.gateLabel(L) + (L.red ? ' · Roja' : '') + (L.extract ? ' · Jefe' : '') }),
           el('span', { class: 'gate__name', text: L.name })
         ]),
         open ? stars(rec ? rec.stars : 0) : el('span', { class: 'gate__lock' }, U.icon('lock', 18))
       ]));
+      // Tras la Puerta del castillo, sus pisos (modo sin fin con récord)
+      if (L.id === D.CASTLE_GATE) {
+        const next = S.nextFloor();
+        const fl = D.castleFloor(Math.max(1, next));
+        list.appendChild(el('button', {
+          class: 'gate is-special is-floors' + (next ? '' : ' is-locked'), type: 'button', style: '--rk:' + D.RANK_COLOR[fl.rank],
+          onclick: function () {
+            if (next) onPick(fl.id);
+            else toast('Despeja antes la Puerta especial del Castillo del Demonio');
+          }
+        }, [
+          el('span', { class: 'gate__rank', text: fl.rank }),
+          el('span', { class: 'gate__info' }, [
+            el('span', { class: 'gate__num', text: 'Pisos del castillo' + (fl.boss ? ' · Jefe' : '') }),
+            el('span', { class: 'gate__name', text: next ? 'Piso ' + next + (s.castle.best ? ' · récord ' + s.castle.best : '') : 'Castillo del Demonio' })
+          ]),
+          next ? el('span', { class: 'gate__floor', text: String(next) }) : el('span', { class: 'gate__lock' }, U.icon('lock', 18))
+        ]));
+      }
     });
   }
 
   /** Pantalla previa: enemigos que vienen y elección de sombras y habilidades. */
   function renderPrep(levelId, onGo) {
     const s = S.get();
-    const L = D.LEVELS.find(function (l) { return l.id === levelId; });
+    const L = D.level(levelId);
     const body = $.prepBody;
     body.textContent = '';
 
     const foes = [];
     L.pool.forEach(function (p) { if (foes.indexOf(p[0]) < 0) foes.push(p[0]); });
-    const boss = D.ENEMIES[L.boss];
+    if (L.elite && foes.indexOf(L.elite) < 0) foes.push(L.elite);
+    const boss = L.boss ? D.ENEMIES[L.boss] : null;
 
-    body.appendChild(el('div', { class: 'prep__head', style: '--rk:' + D.RANK_COLOR[L.rank] }, [
+    const meta = L.penalty
+      ? 'Aguanta ' + Math.round(L.survive / 60) + ' minutos · premio ' + L.reward + ' de oro y ' + L.points + ' punto de estado · si caes no pierdes nada'
+      : L.waves + ' oleadas · recompensa ' + L.reward + ' de oro' +
+        (s.levels[L.id] && s.levels[L.id].clears ? ' (la mitad al repetir)' : '') +
+        (L.floor && s.castle.best ? ' · tu récord: piso ' + s.castle.best : '');
+    body.appendChild(el('div', { class: 'prep__head' + (L.penalty ? ' is-penalty' : ''), style: '--rk:' + D.RANK_COLOR[L.rank] }, [
       el('span', { class: 'gate__rank', text: L.rank }),
       el('div', {}, [
-        el('h3', { class: 'prep__title', text: 'Puerta ' + L.id + ' · ' + L.name }),
+        el('h3', { class: 'prep__title', text: L.penalty ? L.name : D.gateLabel(L) + ' · ' + L.name }),
         el('p', { class: 'prep__desc', text: L.desc }),
-        el('p', { class: 'prep__meta', text: L.waves + ' oleadas · recompensa ' + L.reward + ' de oro' +
-          (s.levels[L.id] && s.levels[L.id].clears ? ' (la mitad al repetir)' : '') })
+        el('p', { class: 'prep__meta', text: meta })
       ])
     ]));
 
     const foeRow = el('div', { class: 'foes' });
     foes.forEach(function (id) {
       const d = D.ENEMIES[id];
-      foeRow.appendChild(el('div', { class: 'foe' }, [portraitCanvas(d.art, false, 46), el('span', { text: d.name })]));
+      // Si de este enemigo sale una sombra común que aún no tienes, se ve cuánto falta
+      let hunt = null;
+      D.UNIT_ORDER.forEach(function (uid) {
+        const hu = D.UNITS[uid].hunt;
+        if (hu && hu.foe === id && !s.units[uid]) {
+          hunt = el('span', { class: 'foe__hunt', title: 'Sombra: ' + D.UNITS[uid].name, text: 'Sombra ' + Math.min(hu.n, s.hunt[id] || 0) + '/' + hu.n });
+        }
+      });
+      foeRow.appendChild(el('div', { class: 'foe' }, [portraitCanvas(d.art, false, 46), el('span', { text: d.name }), hunt]));
     });
-    foeRow.appendChild(el('div', { class: 'foe foe--boss' }, [portraitCanvas(boss.art, false, 46), el('span', { text: boss.name })]));
+    if (boss) foeRow.appendChild(el('div', { class: 'foe foe--boss' }, [portraitCanvas(boss.art, false, 46), el('span', { text: boss.name })]));
     body.appendChild(el('h4', { class: 'sec', text: 'Enemigos que vienen' }));
     body.appendChild(foeRow);
 
@@ -268,18 +412,42 @@ ES.ui = (function () {
     body.appendChild(skHead);
     body.appendChild(skGrid);
 
+    // Cazador aliado (uno): si aún no has elegido, va el primero que tengas
+    const open = D.HUNTER_ORDER.filter(function (id) { return S.hunterOpen(id); });
+    if (open.length) {
+      if (!s.hunter) S.setHunter(open[0]);
+      const huGrid = el('div', { class: 'pick' });
+      const drawHunters = function () {
+        huGrid.textContent = '';
+        open.forEach(function (id) {
+          const H = D.HUNTERS[id], on = S.get().hunter === id;
+          huGrid.appendChild(el('button', {
+            class: 'pickcard pickcard--hunter' + (on ? ' is-on' : ''), type: 'button', 'aria-pressed': on ? 'true' : 'false',
+            onclick: function () { S.setHunter(id); drawHunters(); }
+          }, [
+            portraitCanvas(H.art, false, 40),
+            el('span', { class: 'pickcard__name', text: H.name }),
+            el('span', { class: 'pickcard__meta', text: H.role + ' · ' + H.dur + ' s · recarga ' + H.cd + ' s' })
+          ]));
+        });
+      };
+      drawHunters();
+      body.appendChild(el('h4', { class: 'sec', text: 'Cazador aliado (llamada de ayuda)' }));
+      body.appendChild(huGrid);
+    }
+
     $.prepGo.onclick = function () { onGo(levelId); };
   }
 
   /** Ventana de estado del cazador. */
-  function renderHero(onPoint) {
-    const s = S.get(), h = s.hero, hs = D.heroStats(h);
+  function renderHero(onPoint, onWeapon) {
+    const s = S.get(), h = s.hero, hs = D.heroStats(h, s.weapon);
     const body = $.heroBody;
     body.textContent = '';
     const need = D.xpNeed(h.level);
 
     const left = el('div', { class: 'status__left' }, [
-      portraitCanvas(D.HERO.art, false, 120),
+      portraitCanvas(D.heroArt(h, s.weapon), false, 120),
       el('div', { class: 'status__name', text: D.HERO.name }),
       el('div', { class: 'status__rank', text: 'Cazador de rango ' + D.hunterRank(h.level) })
     ]);
@@ -333,12 +501,30 @@ ES.ui = (function () {
     });
     body.appendChild(el('div', { class: 'win' }, [el('h3', { class: 'win__title', text: 'HABILIDADES' }), skills]));
 
+    // Arma: las que tengas se pueden cambiar con un toque
+    const weapons = el('div', { class: 'skilllist' });
+    D.WEAPON_ORDER.forEach(function (id) {
+      const w = D.WEAPONS[id], has = S.weaponOpen(id), on = s.weapon === id;
+      weapons.appendChild(el('button', {
+        class: 'skillrow skillrow--weapon' + (has ? '' : ' is-locked') + (on ? ' is-on' : ''), type: 'button', disabled: !has,
+        'aria-pressed': on ? 'true' : 'false', onclick: function () { if (has && !on) onWeapon(id); }
+      }, [
+        el('span', { class: 'skillicon', style: '--edge:' + w.edge }, U.icon(has ? 'daggers' : 'lock', 20)),
+        el('div', {}, [
+          el('div', { class: 'skillrow__name', text: w.name + (on ? ' · equipada' : '') }),
+          el('div', { class: 'skillrow__desc', text: has ? w.desc : w.src })
+        ])
+      ]));
+    });
+    body.appendChild(el('div', { class: 'win' }, [el('h3', { class: 'win__title', text: 'ARMA' }), weapons]));
+
     const st = s.stats;
     body.appendChild(el('div', { class: 'win' }, [
       el('h3', { class: 'win__title', text: 'REGISTRO' }),
       el('div', { class: 'status__rows' }, [
         kv('BATALLAS', String(st.battles)), kv('VICTORIAS', String(st.wins)),
         kv('ENEMIGOS', U.fmt(st.kills)), kv('SOMBRAS ALZADAS', U.fmt(st.raised)),
+        kv('CASTILLO', s.castle.best ? 'Piso ' + s.castle.best : '—'),
         kv('TIEMPO', Math.round(st.playSec / 60) + ' min')
       ])
     ]));
@@ -363,7 +549,7 @@ ES.ui = (function () {
           el('div', { class: 'unitcard__name', text: locked ? '???' : d.name }),
           el('div', { class: 'unitcard__role', text: d.role + (d.unique ? ' · única' : '') }),
           locked
-            ? el('div', { class: 'unitcard__desc', text: D.unitSource(id) })
+            ? el('div', { class: 'unitcard__desc', text: D.unitSource(id, s.hunt) })
             : el('div', { class: 'unitcard__stats', text: 'Vida ' + Math.round(d.hp * m) + ' · Daño ' + Math.round(d.dmg * m) + ' · ' + d.cost + ' maná' }),
           locked ? null : el('div', { class: 'unitcard__desc', text: d.desc }),
           locked ? null : el('div', { class: 'unitcard__foot' }, [
@@ -379,6 +565,22 @@ ES.ui = (function () {
     });
     body.appendChild(el('h4', { class: 'sec', text: 'Sombras' }));
     body.appendChild(grid);
+
+    const hunters = el('div', { class: 'army' });
+    D.HUNTER_ORDER.forEach(function (id) {
+      const H = D.HUNTERS[id], has = S.hunterOpen(id);
+      hunters.appendChild(el('div', { class: 'win unitcard unitcard--hunter' + (has ? '' : ' is-locked') }, [
+        portraitCanvas(H.art, false, 64, !has),
+        el('div', { class: 'unitcard__body' }, [
+          el('div', { class: 'unitcard__name', text: has ? H.name : '???' }),
+          el('div', { class: 'unitcard__role', text: H.role + ' · ' + H.dur + ' s · recarga ' + H.cd + ' s' }),
+          el('div', { class: 'unitcard__desc', text: has ? H.desc : D.hunterSource(id) })
+        ])
+      ]));
+    });
+    body.appendChild(el('h4', { class: 'sec', text: 'Cazadores aliados' }));
+    body.appendChild(el('p', { class: 'sec-note', text: 'Elige uno en la preparación de cada Puerta. En batalla, su botón dorado lo llama unos segundos. Su fuerza depende de la de Jinwoo.' }));
+    body.appendChild(hunters);
 
     const ups = el('div', { class: 'ups' });
     D.UPGRADE_ORDER.forEach(function (id) {
@@ -434,7 +636,8 @@ ES.ui = (function () {
       el('h3', { class: 'win__title', text: 'MODO PRUEBAS (ALPHA)' }),
       el('p', { class: 'win__text', text: 'Atajos para probar el juego rápido. Desaparecerán en la beta.' }),
       el('div', { class: 'win__actions' }, [
-        btn('+500 oro', A.debugGold), btn('+1 nivel', A.debugLevel), btn('Desbloquear todo', A.debugUnlock)
+        btn('+500 oro', A.debugGold), btn('+1 nivel', A.debugLevel), btn('Desbloquear todo', A.debugUnlock),
+        btn('Abrir la Zona de penalización', A.debugPenalty)
       ])
     ]));
 
@@ -462,8 +665,8 @@ ES.ui = (function () {
 
   let hud = null;
 
-  function buildHud(B, onSummon, onCast) {
-    hud = { units: {}, skills: {}, last: {} };
+  function buildHud(B, onSummon, onCast, onAlly) {
+    hud = { units: {}, skills: {}, last: {}, ally: null };
     $.unitBar.textContent = '';
     B.deck.forEach(function (id, i) {
       const d = D.UNITS[id];
@@ -487,6 +690,16 @@ ES.ui = (function () {
       $.skillBar.appendChild(b);
       hud.skills[id] = { b: b, k: k, v: -1 };
     });
+    if (B.allyId) {
+      // Llamada de ayuda: botón dorado con el retrato del cazador
+      const H = D.HUNTERS[B.allyId];
+      const b = el('button', { class: 'skill skill--ally', type: 'button', 'aria-label': 'Llamar a ' + H.name },
+        [portraitCanvas(H.art, false, 40), el('span', { class: 'skill__key', text: 'R' })]);
+      b.addEventListener('pointerdown', function (ev) { ev.preventDefault(); onAlly(); });
+      b.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
+      $.skillBar.appendChild(b);
+      hud.ally = { b: b, H: H, v: -1, act: null };
+    }
     $.hudBoss.hidden = true;
   }
 
@@ -512,7 +725,11 @@ ES.ui = (function () {
     let wave;
     if (B.phase === 'prep') wave = 'Prepárate…';
     else if (B.phase === 'gap') wave = 'Oleada ' + (B.waveIdx + 2) + ' en ' + Math.ceil(B.phaseT) + ' s';
-    else if (B.phase === 'won') wave = 'Puerta cerrada';
+    else if (B.phase === 'survive') {
+      const left = Math.max(0, Math.ceil(B.L.survive - B.surv.t));
+      wave = 'Aguanta ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    }
+    else if (B.phase === 'won') wave = B.L.penalty ? 'Has sobrevivido' : 'Puerta cerrada';
     else if (B.phase === 'lost') wave = 'Derrota';
     else wave = 'Oleada ' + (B.waveIdx + 1) + '/' + B.waves.length;
     setText($.hudWave, 'wave', wave);
@@ -551,6 +768,17 @@ ES.ui = (function () {
         s.b.classList.toggle('is-ready', v === 0);
       }
     }
+    const al = hud.ally;
+    if (al) {
+      const act = !!B.allyEnt;
+      const v = act ? 0 : Math.round(U.clamp(B.allyCd / (al.H.cd * B.hs.cdMult), 0, 1) * 100) / 100;
+      if (al.v !== v || al.act !== act) {
+        al.v = v; al.act = act;
+        al.b.style.setProperty('--cd', v);
+        al.b.classList.toggle('is-ready', v === 0 && !act);
+        al.b.classList.toggle('is-active', act);
+      }
+    }
   }
 
   function flashButton(node) {
@@ -560,14 +788,16 @@ ES.ui = (function () {
   }
   function unitButton(id) { return hud && hud.units[id] ? hud.units[id].b : null; }
   function skillButton(id) { return hud && hud.skills[id] ? hud.skills[id].b : null; }
+  function allyButton() { return hud && hud.ally ? hud.ally.b : null; }
 
   return {
     $: $, missing: missing, init: init, show: show, current: function () { return current; },
     refreshGold: refreshGold, toast: toast, sysMsg: sysMsg, banner: banner,
     modal: modal, closeModal: closeModal, isModalOpen: isModalOpen, confirmBox: confirmBox, btn: btn, stars: stars,
     portraitCanvas: portraitCanvas,
-    renderTitle: renderTitle, renderMap: renderMap, renderPrep: renderPrep, renderHero: renderHero,
+    renderTitle: renderTitle, renderNews: renderNews, renderDaily: renderDaily, renderMap: renderMap, renderPrep: renderPrep, renderHero: renderHero,
     renderArmy: renderArmy, renderSettings: renderSettings,
-    buildHud: buildHud, updateHud: updateHud, flashButton: flashButton, unitButton: unitButton, skillButton: skillButton
+    buildHud: buildHud, updateHud: updateHud, flashButton: flashButton, unitButton: unitButton, skillButton: skillButton,
+    allyButton: allyButton
   };
 })();

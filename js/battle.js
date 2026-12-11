@@ -15,6 +15,8 @@ ES.battle = (function () {
   // legibles y aquí se ajusta el ritmo general.
   const SPEED = 1.35;
   const CORPSE_TIME = 9, DROP_TIME = 14, POP_CAP = 30;
+  // Voladores: altura de crucero y la que bajan al atacar (entonces sí les alcanza el cuerpo a cuerpo)
+  const FLY_ALT = 46, DIVE_ALT = 18, ENGAGE_TIME = 1;
   const PROJ_SPEED = { arrow: 520, fireball: 300, icebolt: 440, acid: 260, dagger: 700 };
 
   const BASE = { isBase: true, x: BASE_X + 12, z: 0.5, r: 20, side: 'A', size: 2 };
@@ -41,19 +43,28 @@ ES.battle = (function () {
    */
   function create(levelId, save, h) {
     hooks = h || {};
-    const L = D.LEVELS.find(function (l) { return l.id === levelId; });
-    const hs = D.heroStats(save.hero);
+    const L = D.level(levelId);
+    const hs = D.heroStats(save.hero, save.weapon);
     const up = save.upgrades;
     const baseHp = Math.round(500 * (1 + 0.2 * (up.barrera - 1)));
+    const ally = save.hunter && D.HUNTERS[save.hunter] ? save.hunter : '';
     B = {
       L: L, theme: D.THEMES[L.theme], t: 0, phase: 'prep', phaseT: 3.5,
       over: false, result: null,
-      ents: [], projs: [], drops: [], parts: [], texts: [], fx: [],
+      ents: [], projs: [], drops: [], parts: [], texts: [], fx: [], strikes: [],
+      weapon: D.WEAPONS[save.weapon] || D.WEAPONS.daga, heroArt: D.heroArt(save.hero, save.weapon),
+      // Cazador aliado: la primera llamada está lista a los pocos segundos de empezar
+      allyId: ally, allyCd: ally ? D.HUNTERS[ally].cd * 0.4 : 0, allyEnt: null, guard: null,
       base: { hp: baseHp, maxHp: baseHp, hitT: 0, sentT: 1.5 },
       gate: { pulse: 0, closing: 0 },
       hero: null, hs: hs,
       mana: 20, manaRate: 2.5 * (1 + 0.15 * (up.cristal - 1)) * hs.manaMult,
       gold: 0, goldMult: 1 + 0.1 * (up.botin - 1), xp: 0, kills: 0, raised: 0,
+      // para la misión diaria
+      summons: 0, casts: 0, allyCalls: 0, bossKills: 0,
+      // Zona de penalización: segundos aguantados y cuándo sale el siguiente grupo
+      surv: L.survive ? { t: 0, next: 1, eliteNext: L.spawn.eliteFirst, said: 0 } : null,
+      killsBy: {}, huntGoals: huntGoals(save),
       sentLvl: up.centinelas,
       deck: save.deck.filter(function (id) { return save.units[id] > 0; }),
       unitLvl: Object.assign({}, save.units),
@@ -68,6 +79,17 @@ ES.battle = (function () {
     B.skills.forEach(function (id) { B.skillCd[id] = 0; });
     spawnHero();
     return B;
+  }
+
+  /** Sombras que se extraen abatiendo enemigos: cuántos faltan de cada tipo para avisar en batalla. */
+  function huntGoals(save) {
+    const out = [];
+    D.UNIT_ORDER.forEach(function (id) {
+      const hu = D.UNITS[id].hunt;
+      if (!hu || save.units[id] > 0) return;
+      out.push({ unit: id, foe: hu.foe, need: hu.n - ((save.hunt && save.hunt[hu.foe]) || 0) });
+    });
+    return out;
   }
 
   /** Oleadas deterministas a partir del presupuesto de la Puerta. */
@@ -112,15 +134,18 @@ ES.battle = (function () {
       boss: !!def.boss, beast: !!def.beast, shadow: side === 'A', raised: false, hero: false,
       unitId: null, unique: false, untargetable: false, invuln: 0,
       abil: (def.abilities || []).map(function (a) { return { a: a, t: (a.every || 0) * 0.7 }; }),
-      hitT: 0, hitTarget: null, jitter: Math.random() * 6
+      hitT: 0, hitTarget: null, jitter: Math.random() * 6,
+      fly: !!def.fly, lift: def.fly ? FLY_ALT : 0, engT: 0, hunter: def.hunter || 0, type: null,
+      ally: '', allyT: 0, poison: 0
     };
-    e.r = (art.body === 'beast' ? 14 : art.body === 'ant' ? 13 : 9) * e.size;
+    const body = art.body;
+    e.r = (body === 'beast' ? 14 : body === 'ant' || body === 'serpent' || body === 'centipede' ? 13 : body === 'wyvern' ? 11 : body === 'statue' ? 15 : 9) * e.size;
     return e;
   }
 
   function spawnHero() {
     const hs = B.hs;
-    const def = { name: D.HERO.name, art: D.HERO.art, hp: hs.maxHp, dmg: hs.dmg, atk: hs.atkInt, range: 12, speed: hs.speed, size: 1 };
+    const def = { name: D.HERO.name, art: B.heroArt, hp: hs.maxHp, dmg: hs.dmg, atk: hs.atkInt, range: 12, speed: hs.speed, size: 1.08 };
     const h = makeEnt(def, 'A');
     h.hero = true; h.shadow = false;
     h.x = BASE_X + 110; h.z = 0.55; h.lastHurt = -10; h.dashT = 0; h.dashV = 0; h.dashHit = null; h.alt = false;
@@ -131,8 +156,10 @@ ES.battle = (function () {
   function spawnEnemy(type, isBoss, x) {
     const def = D.ENEMIES[type];
     if (!def) return null;
-    const e = makeEnt(def, 'E', def.boss ? 1 : B.L.mult);
+    const e = makeEnt(def, 'E', def.boss ? (B.L.bossMult || 1) : B.L.mult);
+    e.type = type;
     e.x = x != null ? Math.min(x, GATE_X - 10) : GATE_X - 20 - Math.random() * 10;
+    if (def.anchor) { e.x = GATE_X - def.anchor; e.z = 0.5; }       // jefe que no se mueve
     B.ents.push(e);
     B.gate.pulse = 1;
     if (isBoss) {
@@ -155,8 +182,10 @@ ES.battle = (function () {
       updateWaves(dt);
       for (const id in B.unitCd) if (B.unitCd[id] > 0) B.unitCd[id] = Math.max(0, B.unitCd[id] - dt);
       for (const id in B.skillCd) if (B.skillCd[id] > 0) B.skillCd[id] = Math.max(0, B.skillCd[id] - dt);
+      if (B.allyCd > 0) B.allyCd = Math.max(0, B.allyCd - dt);
       updateSentinels(dt);
     }
+    updateStrikes(dt);
     const ents = B.ents;
     for (let i = 0; i < ents.length; i++) updateEnt(ents[i], dt);
     B.ents = B.ents.filter(function (e) {
@@ -168,6 +197,7 @@ ES.battle = (function () {
     updateDrops(dt);
     updateParts(dt);
     B.base.hitT = Math.max(0, B.base.hitT - dt);
+    if (B.base.shieldT > 0) B.base.shieldT -= dt;
     B.shake = Math.max(0, B.shake - dt);
     B.gate.pulse = Math.max(0, B.gate.pulse - dt * 1.5);
     if (B.gate.closing > 0) B.gate.closing = Math.min(1, B.gate.closing + dt * 0.7);
@@ -181,14 +211,19 @@ ES.battle = (function () {
   }
   function allyCount() {
     let n = 0;
-    for (let i = 0; i < B.ents.length; i++) { const e = B.ents[i]; if (e.side === 'A' && !e.dead && !e.hero) n++; }
+    for (let i = 0; i < B.ents.length; i++) { const e = B.ents[i]; if (e.side === 'A' && !e.dead && !e.hero && !e.ally) n++; }
     return n;
   }
 
   function updateWaves(dt) {
     if (B.phase === 'prep') {
       B.phaseT -= dt;
-      if (B.phaseT <= 0) startWave(0);
+      if (B.phaseT <= 0) {
+        if (B.surv) { B.phase = 'survive'; emit('survive', { left: B.L.survive, start: true }); }
+        else startWave(0);
+      }
+    } else if (B.phase === 'survive') {
+      updateSurvival(dt);
     } else if (B.phase === 'wave') {
       const wv = B.waves[B.waveIdx];
       B.waveT += dt;
@@ -213,6 +248,42 @@ ES.battle = (function () {
     }
   }
 
+  /**
+   * Zona de penalización: no hay oleadas, salen grupos de ciempiés sin parar
+   * (cada vez más seguidos y más numerosos) y, de vez en cuando, uno gigante.
+   * Se gana aguantando el tiempo de la zona.
+   */
+  function updateSurvival(dt) {
+    const S = B.surv, L = B.L, C = L.spawn;
+    S.t += dt;
+    const left = L.survive - S.t;
+    if (left <= 0) { clearField(); victory(); return; }
+    // avisos: a falta de 1 minuto, 30 y 10 segundos
+    const marks = [60, 30, 10];
+    for (let i = S.said; i < marks.length; i++) {
+      if (left <= marks[i] && L.survive > marks[i]) { S.said = i + 1; emit('survive', { left: marks[i] }); break; }
+    }
+    if (enemiesAlive() >= C.cap) return;
+    S.next -= dt;
+    if (S.next <= 0) {
+      const n = 1 + Math.floor(S.t / C.group) + (Math.random() < 0.4 ? 1 : 0);
+      for (let i = 0; i < n; i++) spawnEnemy(U.weighted(L.pool, Math.random), false, GATE_X - 20 - i * 14);
+      S.next = Math.max(C.min, C.every - S.t / C.ramp);
+    }
+    S.eliteNext -= dt;
+    if (S.eliteNext <= 0) {
+      spawnEnemy(L.elite, false);
+      B.shake = 0.3;
+      S.eliteNext = Math.max(C.eliteMin, C.eliteEvery - S.t / 10);
+    }
+  }
+  /** Al acabar el tiempo de la zona, los ciempiés que quedan se hunden en la arena (sin botín). */
+  function clearField() {
+    B.ents.forEach(function (e) {
+      if (e.side === 'E' && !e.dead) { e.dead = true; e.deadT = 0.4; e.corpseT = 0; e.hp = 0; }
+    });
+  }
+
   function startWave(i) {
     B.waveIdx = i; B.waveT = 0; B.spawnIdx = 0; B.phase = 'wave';
     emit('wave', { n: i + 1, total: B.waves.length, last: i === B.waves.length - 1 });
@@ -224,13 +295,27 @@ ES.battle = (function () {
     if (e.dead) {
       e.deadT += dt;
       if (e.corpseT > 0) e.corpseT -= dt;
+      if (e.lift > 0) e.lift = Math.max(0, e.lift - dt * 160);   // el volador cae
       return;
+    }
+    if (e.fly) {
+      // Baja al atacar y vuelve a subir cuando deja de pelear
+      if (e.engT > 0) e.engT -= dt;
+      const want = e.engT > 0 ? DIVE_ALT : FLY_ALT;
+      e.lift += U.clamp(want - e.lift, -110 * dt, 70 * dt);
     }
     e.hurt = Math.max(0, e.hurt - dt * 4);
     e.atkAnim = Math.max(0, e.atkAnim - dt / 0.35);
     if (e.slowT > 0) e.slowT -= dt;
     if (e.vulnT > 0) e.vulnT -= dt;
     if (e.invuln > 0) e.invuln -= dt;
+    if (e.poison > 0) {
+      // Veneno del Colmillo de Kasaka: se va soltando poco a poco (atraviesa la armadura)
+      const d = Math.min(e.poison, Math.max(2 * dt, e.poison * dt / 1.2));
+      e.poison -= d;
+      e.hp -= d;
+      if (e.hp <= 0) { kill(e, B.hero); return; }
+    }
     if (e.riseT > 0) { e.riseT -= dt; return; }
     if (e.hitTarget) {
       e.hitT -= dt;
@@ -238,10 +323,13 @@ ES.battle = (function () {
     }
     if (e.abil.length && !B.over) updateAbilities(e, dt);
     if (e.hero) { updateHero(e, dt); return; }
+    if (e.ally) { updateAlly(e, dt); return; }
 
     const tg = findTarget(e);
     const spd = e.speed * SPEED * (e.slowT > 0 ? 0.6 : 1) * (e.frenzy ? 1.35 : 1);
     const reach = e.range + e.jitter;
+    // Los voladores se dan la vuelta para perseguir a su objetivo; el resto solo avanza.
+    if (e.fly && tg.t) e.dir = (tg.t.isBase ? BASE.x : tg.t.x) >= e.x ? 1 : -1;
     if (tg.t && tg.d <= reach) {
       e.moving = false;
       e.atkT -= dt * (e.frenzy ? 1.6 : 1);
@@ -250,37 +338,53 @@ ES.battle = (function () {
         attack(e, tg.t);
       }
     } else {
+      if (e.fly && !tg.t) e.dir = e.side === 'A' ? 1 : -1;
       e.moving = true;
       e.walk += dt * spd * 0.12;
-      let nx = e.x + e.dir * spd * dt;
-      if (e.side === 'A') nx = Math.min(nx, GATE_X - 50 - e.jitter * 3);
-      else nx = Math.max(nx, BASE_X + 26);
-      e.x = nx;
+      e.x = U.clamp(e.x + e.dir * spd * dt, BASE_X + 26, e.side === 'A' ? GATE_X - 50 - e.jitter * 3 : GATE_X - 10);
       if (e.atkT > 0.2) e.atkT -= dt;
     }
   }
 
-  /** El rival más cercano por delante (y la Barrera, para los enemigos). */
+  /** Ataques que llegan al aire: a distancia, voladores, Jinwoo, los cazadores aliados y los jefes. */
+  function reachesAir(e) { return !!(e && (e.fly || e.ranged || e.hero || e.boss || e.ally)); }
+  /** ¿Puede e golpear a f? A un volador solo se le alcanza desde abajo cuando baja a atacar. */
+  function canHit(e, f) { return !f.fly || f.engT > 0 || reachesAir(e); }
+
+  /**
+   * El rival más cercano por delante (y la Barrera, para los enemigos).
+   * Los voladores miran a los dos lados y los cazadores prefieren a los que atacan a distancia.
+   */
   function findTarget(e) {
-    let best = null, bestD = Infinity;
+    let best = null, bestD = Infinity, bestS = Infinity;
     const ents = B.ents;
+    const fwd = e.side === 'A' ? 1 : -1;
     for (let i = 0; i < ents.length; i++) {
       const f = ents[i];
       if (f.dead || f.side === e.side || f.untargetable || f.riseT > 0) continue;
-      const dx = (f.x - e.x) * e.dir;
-      if (dx < -(f.r + e.r)) continue;
-      const d = dx - f.r - e.r;
-      if (d < bestD) { bestD = d; best = f; }
+      if (!canHit(e, f)) continue;
+      const dx = (f.x - e.x) * fwd;
+      let d, s;
+      if (e.fly) {
+        d = Math.abs(dx) - f.r - e.r;
+        s = d + (dx < 0 ? 40 : 0);
+        if (e.hunter && f.ranged && d < e.hunter) s -= 2000;
+      } else {
+        if (dx < -(f.r + e.r)) continue;
+        d = s = dx - f.r - e.r;
+      }
+      if (s < bestS) { bestS = s; bestD = d; best = f; }
     }
     if (e.side === 'E') {
       const d = (e.x - BASE_X) - 22 - e.r;
-      if (d < bestD) { bestD = d; best = BASE; }
+      if (d < bestS) { bestS = d; bestD = d; best = BASE; }
     }
     return { t: best, d: bestD };
   }
 
   function attack(e, t) {
     e.atkAnim = 1;
+    if (e.fly && !e.ranged) e.engT = ENGAGE_TIME;
     if (e.ranged) { shoot(e, t, e.dmg, e.proj, e.aoe); return; }
     e.hitTarget = t;
     e.hitT = 0.12;
@@ -299,7 +403,9 @@ ES.battle = (function () {
     else {
       damage(t, dmg, e, crit);
       if (e.knock && !t.boss && !t.hero) push(t, e.knock * e.dir);
+      if (e.hero) heroOnHit(t, dmg);
     }
+    if (e.def.venom && !t.dead) t.slowT = Math.max(t.slowT, 1.2);      // mordisco venenoso: ralentiza
     const y = footY(t) - 20 * t.size;
     if (e.hero) {
       addFx('slash', t.x - e.dir * 6, y, 0.18, { dir: e.dir, color: crit ? '#ffe066' : '#8fe3ff', r: 22 });
@@ -343,7 +449,7 @@ ES.battle = (function () {
       let blocked = false;
       for (let i = 0; i < B.ents.length; i++) {
         const f = B.ents[i];
-        if (f.side !== 'E' || f.dead || f.riseT > 0) continue;
+        if (f.side !== 'E' || f.dead || f.riseT > 0 || f.fly) continue;   // por debajo de un volador se pasa
         const dx = (f.x - h.x) * mv;
         if (dx > -f.r && dx - f.r - h.r < 2) { blocked = true; break; }
       }
@@ -382,6 +488,26 @@ ES.battle = (function () {
       h.atkAnim = 1;
       const crit = Math.random() < B.hs.crit;
       shoot(h, tgt, h.dmg * 0.55 * (crit ? B.hs.critMult : 1), 'dagger', 0, crit);
+    }
+  }
+
+  /** Efectos del arma de Jinwoo al golpear: veneno (Kasaka) y rayo que salta (Baran). */
+  function heroOnHit(t, dmg) {
+    const w = B.weapon;
+    if (!w) return;
+    if (w.poison && !t.dead) t.poison = (t.poison || 0) + dmg * w.poison;
+    if (w.chain && Math.random() < w.chain) {
+      let px = t.x, py = footY(t) - 20 * t.size;
+      const near = B.ents.filter(function (f) {
+        return f.side === 'E' && !f.dead && f !== t && f.riseT <= 0 && Math.abs(f.x - t.x) < 150;
+      }).sort(function (a, b) { return Math.abs(a.x - t.x) - Math.abs(b.x - t.x); }).slice(0, 2);
+      near.forEach(function (f) {
+        const fy = footY(f) - 20 * f.size;
+        addFx('bolt', f.x, fy, 0.25, { x0: px, y0: py, color: '#9fd8ff' });
+        damage(f, dmg * 0.6, B.hero);
+        px = f.x; py = fy;
+      });
+      if (near.length) ES.audio.play('ice');
     }
   }
 
@@ -425,6 +551,7 @@ ES.battle = (function () {
     for (let i = 0; i < B.ents.length; i++) {
       const f = B.ents[i];
       if (f.side === side || f.dead) continue;
+      if (src && !canHit(src, f)) continue;
       if (Math.abs(f.x - x) <= radius + f.r) {
         let d = dmg;
         if (src && src.def && src.def.vsBeast && f.beast) d *= src.def.vsBeast;
@@ -441,6 +568,7 @@ ES.battle = (function () {
 
   function damageBase(a) {
     const b = B.base;
+    if (B.guard) { a *= 0.3; b.shieldT = 0.3; }        // Yoo Jinho protege la Barrera
     b.hp -= a;
     b.hitT = 0.3;
     B.shake = Math.max(B.shake, 0.12);
@@ -453,12 +581,17 @@ ES.battle = (function () {
     if (t.hero) { addFx('ring', t.x, footY(t) - 20, 1, { color: '#ff4d5e', r: 50 }); defeat('hero'); return; }
     if (t.side === 'E') {
       B.kills++;
+      if (t.type) {
+        const n = B.killsBy[t.type] = (B.killsBy[t.type] || 0) + 1;
+        B.huntGoals.forEach(function (g) { if (g.foe === t.type && n === g.need) emit('hunt', { unit: g.unit }); });
+      }
       const def = t.def;
-      dropItem('gold', t.x, Math.max(1, Math.round((def.gold || 1) * B.goldMult)));
+      dropItem('gold', t.x, Math.max(1, Math.round((def.gold || 1) * B.goldMult * (B.guard ? 2 : 1))));
       if (def.boss || Math.random() < 0.45) dropItem('mana', t.x + U.rand(-10, 10), def.mana || Math.round(3 + def.pts * 1.5));
       t.corpseT = t.boss ? 999 : CORPSE_TIME;
       gainXp(def.xp || 1);
       if (t.boss) {
+        B.bossKills++;
         B.shake = 0.7;
         addFx('ring', t.x, footY(t) - 30, 1.2, { color: '#ff4d5e', r: 120 });
         emit('bossDown', { name: def.name });
@@ -514,14 +647,14 @@ ES.battle = (function () {
   /* ---------- Proyectiles ---------- */
 
   function shoot(src, t, dmg, kind, aoe, crit) {
-    const fromY = src.hero ? -30 : -26 * src.size;
+    const fromY = src.hero ? -30 : -26 * src.size - (src.lift || 0);
     const sx = src.x + src.dir * 8;
     const tx = t.isBase ? BASE.x : t.x;
     const dist = Math.abs(tx - sx);
     const T = Math.max(0.12, dist / (PROJ_SPEED[kind] || 400));
     B.projs.push({
       kind: kind, side: src.side, src: src, target: t, x: sx, y: fromY, x0: sx, y0: fromY, tx: tx,
-      ty: t.isBase ? -50 : -20 * (t.size || 1), z: src.z, tz: t.z != null ? t.z : 0.5, T: T, t: 0,
+      ty: t.isBase ? -50 : -20 * (t.size || 1) - (t.lift || 0), z: src.z, tz: t.z != null ? t.z : 0.5, T: T, t: 0,
       dmg: dmg, aoe: aoe || 0, crit: !!crit,
       arc: kind === 'arrow' ? dist * 0.16 : kind === 'acid' ? dist * 0.3 : kind === 'fireball' ? dist * 0.06 : 0
     });
@@ -537,9 +670,9 @@ ES.battle = (function () {
       p.x = U.lerp(p.x0, p.tx, k);
       p.y = U.lerp(p.y0, p.ty, k) - p.arc * 4 * k * (1 - k);
       p.zz = U.lerp(p.z, p.tz, k);
-      if (p.kind === 'fireball' || p.kind === 'acid') {
+      if (p.kind === 'fireball' || p.kind === 'acid' || p.kind === 'meteor') {
         if (Math.random() < 0.6) part(p.x, LANE_Y + p.zz * DEPTH + p.y, U.rand(-20, 20), U.rand(-30, 0), 0.35,
-          p.kind === 'acid' ? '#c6ff00' : (p.side === 'A' ? '#b388ff' : '#ff7043'), 3, 'smoke');
+          p.color || (p.kind === 'acid' ? '#c6ff00' : (p.side === 'A' ? '#b388ff' : '#ff7043')), p.kind === 'meteor' ? 5 : 3, 'smoke');
       }
       if (k >= 1) { impact(p); B.projs.splice(i, 1); }
     }
@@ -549,7 +682,8 @@ ES.battle = (function () {
     const y = LANE_Y + p.zz * DEPTH + p.y;
     if (p.aoe) {
       aoeDamage(p.side, p.tx, p.aoe, p.dmg, p.src);
-      addFx('boom', p.tx, y, 0.4, { r: p.aoe, color: p.kind === 'acid' ? '#aeea00' : p.side === 'A' ? '#9b6bff' : '#ff6d00' });
+      addFx('boom', p.tx, y, 0.4, { r: p.aoe, color: p.color || (p.kind === 'acid' ? '#aeea00' : p.side === 'A' ? '#9b6bff' : '#ff6d00') });
+      if (p.kind === 'meteor') { B.shake = Math.max(B.shake, 0.15); sparks(p.tx, y, '#ffab40', 8); }
       ES.audio.play('fire');
       return;
     }
@@ -568,6 +702,7 @@ ES.battle = (function () {
     }
     if (!t) return;
     damage(t, p.dmg, p.src, p.crit);
+    if (p.src && p.src.hero) heroOnHit(t, p.dmg);
     if (p.kind === 'icebolt') t.slowT = Math.max(t.slowT, 1.5);
     sparks(t.x, y, p.kind === 'icebolt' ? '#80d8ff' : p.side === 'A' ? '#b49bff' : '#ffcc80', 3);
   }
@@ -603,9 +738,34 @@ ES.battle = (function () {
         }
         continue;
       }
-      ab.t -= dt;
+      ab.t -= dt * (e.frenzy ? 1.4 : 1);
       if (ab.t > 0) continue;
-      if (a.type === 'slam') {
+      if (a.type === 'strike') {
+        // Marca círculos en el suelo; el golpe cae al acabar el aviso (ver updateStrikes)
+        const range = a.range || 900;
+        const pool = B.ents.filter(function (f) {
+          return f.side !== e.side && !f.dead && !f.untargetable && f.riseT <= 0 && Math.abs(f.x - e.x) <= range;
+        });
+        if (!pool.length) { ab.t = 0.5; continue; }
+        ab.t = a.every;
+        const picks = [];
+        const h = B.hero;
+        if (a.hero && h && !h.dead && pool.indexOf(h) >= 0) picks.push(h);
+        // Objetivos distintos y sin círculos montados unos sobre otros
+        for (let k = 0; k < 30 && picks.length < Math.min(a.count, pool.length); k++) {
+          const f = pool[Math.floor(Math.random() * pool.length)];
+          if (picks.every(function (p) { return Math.abs(p.x - f.x) > a.radius * 1.4; })) picks.push(f);
+        }
+        e.atkAnim = 1;
+        picks.forEach(function (f, k) {
+          const warn = a.warn + k * 0.18;
+          B.strikes.push({
+            x: f.x, y: groundY(f), r: a.radius, t: warn, max: warn, dmg: e.dmg * a.mult, src: e,
+            color: a.color, kind: a.kind, bx: e.x + e.dir * 8 * e.size, by: footY(e) - 40 * e.size
+          });
+        });
+        emit('bossSkill', { label: a.label });
+      } else if (a.type === 'slam') {
         const cx = e.x + e.dir * a.radius * 0.5;
         const victims = B.ents.filter(function (f) {
           return f.side !== e.side && !f.dead && !f.untargetable && Math.abs(f.x - cx) <= a.radius * 0.6 + f.r;
@@ -614,7 +774,7 @@ ES.battle = (function () {
         ab.t = a.every;
         e.atkAnim = 1;
         victims.forEach(function (v) { damage(v, e.dmg * a.mult, e); if (!v.dead) push(v, e.dir * 36); });
-        addFx('shock', cx, footY(e), 0.5, { r: a.radius, color: '#ff8a65' });
+        addFx('shock', cx, groundY(e), 0.5, { r: a.radius, color: a.color || '#ff8a65' });
         B.shake = Math.max(B.shake, 0.35);
         ES.audio.play('heavy');
         emit('bossSkill', { label: a.label });
@@ -625,6 +785,207 @@ ES.battle = (function () {
           if (m) smoke(m.x, footY(m) - 14, 6, '#5d4037');
         }
         emit('bossSkill', { label: a.label });
+      }
+    }
+  }
+
+  /** Golpes avisados de los jefes: al acabar la cuenta, daño a todo lo tuyo que siga dentro del círculo. */
+  function updateStrikes(dt) {
+    for (let i = B.strikes.length - 1; i >= 0; i--) {
+      const s = B.strikes[i];
+      s.t -= dt;
+      if (s.t > 0) continue;
+      B.strikes.splice(i, 1);
+      if (B.over) continue;
+      for (let k = 0; k < B.ents.length; k++) {
+        const f = B.ents[k];
+        if (f.side !== 'A' || f.dead || f.untargetable || f.riseT > 0) continue;
+        if (Math.abs(f.x - s.x) <= s.r + f.r * 0.4) damage(f, s.dmg, s.src);
+      }
+      addFx('boom', s.x, s.y, 0.45, { r: s.r * 1.3, color: s.color });
+      if (s.kind === 'bolt') addFx('bolt', s.x, s.y, 0.3, { x0: s.x + U.rand(-30, 30), y0: s.y - 280, color: s.color, w: 4 });
+      else if (s.kind === 'beam') addFx('beam', s.x, s.y, 0.35, { x0: s.bx, y0: s.by, color: s.color });
+      sparks(s.x, s.y - 6, s.color, 8);
+      B.shake = Math.max(B.shake, 0.2);
+      ES.audio.play(s.kind === 'bolt' ? 'push' : 'fire');
+    }
+  }
+
+  /* ============================================================
+     Cazadores aliados
+     No se les puede atacar; se van solos al acabar su tiempo.
+     ============================================================ */
+
+  /** Devuelve 'ok' o el motivo: 'cd', 'active', 'no', 'over'. */
+  function callAlly() {
+    if (!B || B.over) return 'over';
+    const id = B.allyId, h = B.hero;
+    if (!id || !h || h.dead) return 'no';
+    if (B.allyEnt) return 'active';
+    if (B.allyCd > 0) return 'cd';
+    const H = D.HUNTERS[id];
+    const def = { name: H.name, art: H.art, hp: 1, dmg: B.hs.dmg, atk: 1, range: 10, speed: 130, size: id === 'yoonho' ? 1.25 : 1 };
+    const e = makeEnt(def, 'A');
+    e.ally = id; e.shadow = false; e.untargetable = true; e.allyT = H.dur; e.atkT = 0.3;
+    e.z = U.clamp(h.z + 0.25, 0, 1);
+    e.x = id === 'jinho' ? BASE_X + 70 : U.clamp(h.x + (id === 'joohee' || id === 'jongin' ? -40 : 10), BASE_X + 40, GATE_X - 60);
+    if (id === 'yoonho') { e.chargeT = 1.1; e.dashHit = {}; }
+    if (id === 'jongin') e.ranged = true;
+    if (id === 'jinho') B.guard = e;
+    B.ents.push(e);
+    B.allyEnt = e;
+    B.allyCalls++;
+    B.allyCd = H.cd * B.hs.cdMult;
+    addFx('pillar', e.x, groundY(e), 0.7, { color: '#ffd54f', r: 16 * e.size });
+    addFx('ring', e.x, groundY(e) - 10, 0.8, { color: '#ffe082', r: 70 });
+    ES.audio.play('unique');
+    emit('ally', { id: id });
+    return 'ok';
+  }
+
+  function dismissAlly(e) {
+    e.dead = true; e.deadT = 0.9;
+    smoke(e.x, groundY(e) - 16, 10, '#ffe082');
+    addFx('pillar', e.x, groundY(e), 0.5, { color: '#ffd54f', r: 14 * e.size });
+    if (B.allyEnt === e) B.allyEnt = null;
+    if (B.guard === e) B.guard = null;
+  }
+
+  /** Camina hasta x (y se queda mirando hacia la Puerta). */
+  function allyWalk(e, x, dt) {
+    const dx = x - e.x;
+    if (Math.abs(dx) < 6) { e.moving = false; e.dir = 1; return; }
+    e.dir = dx > 0 ? 1 : -1;
+    const sp = e.speed * SPEED;
+    e.x = U.clamp(e.x + e.dir * Math.min(Math.abs(dx), sp * dt), BASE_X + 30, GATE_X - 50);
+    e.moving = true;
+    e.walk += dt * sp * 0.12;
+  }
+
+  /** El enemigo vivo más cercano a x (dentro de `max`). */
+  function nearestFoe(x, max) {
+    let best = null, bd = max;
+    for (let i = 0; i < B.ents.length; i++) {
+      const f = B.ents[i];
+      if (f.side !== 'E' || f.dead || f.riseT > 0) continue;
+      const d = Math.abs(f.x - x) - f.r;
+      if (d < bd) { bd = d; best = f; }
+    }
+    return best;
+  }
+
+  function updateAlly(e, dt) {
+    e.allyT -= dt;
+    if (e.allyT <= 0 || B.over) { dismissAlly(e); return; }
+    const id = e.ally, h = B.hero, dmg = B.hs.dmg;
+    const anchor = h && !h.dead ? h.x : BASE_X + 120;
+    if (e.atkT > 0) e.atkT -= dt;
+
+    if (id === 'joohee') {
+      // Sanadora: detrás de Jinwoo, cura en área cada poco
+      allyWalk(e, anchor - 60, dt);
+      if (e.atkT <= 0) {
+        e.atkT = 1.25; e.atkAnim = 1;
+        for (let i = 0; i < B.ents.length; i++) {
+          const f = B.ents[i];
+          if (f.side !== 'A' || f.dead || f.ally || f.hp >= f.maxHp || Math.abs(f.x - e.x) > 230) continue;
+          const a = f.maxHp * 0.1;
+          f.hp = Math.min(f.maxHp, f.hp + a);
+          if (f.hero && B.numbers) text(f.x, footY(f) - 50, '+' + Math.round(a), '#7dffb0', 12);
+          part(f.x, footY(f) - 20 * f.size, 0, -60, 0.6, '#7dffb0', 3, 'spark');
+        }
+        B.base.hp = Math.min(B.base.maxHp, B.base.hp + B.base.maxHp * 0.015);
+        addFx('ring', e.x, groundY(e) - 6, 0.7, { color: '#7dffb0', r: 230 });
+        ES.audio.play('crystal');
+      }
+    } else if (id === 'jinho') {
+      // Escudo delante de la Barrera; golpea lo que se acerque
+      allyWalk(e, BASE_X + 70, dt);
+      const t = nearestFoe(e.x, 34);
+      if (t && e.atkT <= 0) {
+        e.atkT = 0.8; e.atkAnim = 1; e.dir = t.x >= e.x ? 1 : -1;
+        damage(t, dmg, e);
+        if (!t.dead && !t.boss) push(t, 30 * e.dir);
+        sparks(t.x, footY(t) - 20 * t.size, '#ffe082', 4);
+        ES.audio.play('hit');
+      }
+    } else if (id === 'jongin') {
+      // Lluvia de fuego sobre el grupo más grande que tenga a tiro
+      allyWalk(e, anchor - 45, dt);
+      if (e.atkT <= 0) {
+        let best = null, bestN = -1;
+        for (let i = 0; i < B.ents.length; i++) {
+          const f = B.ents[i];
+          if (f.side !== 'E' || f.dead || f.riseT > 0 || f.x < e.x - 120 || f.x > e.x + 560) continue;
+          let n = 0;
+          for (let k = 0; k < B.ents.length; k++) {
+            const g = B.ents[k];
+            if (g.side === 'E' && !g.dead && Math.abs(g.x - f.x) < 60) n++;
+          }
+          if (n > bestN || (n === bestN && f.x < best.x)) { bestN = n; best = f; }
+        }
+        if (best) {
+          e.atkT = 0.85; e.atkAnim = 1; e.dir = 1;
+          B.projs.push({
+            kind: 'meteor', side: 'A', src: e, target: null, x: best.x - 70, y: -300, x0: best.x - 70, y0: -300,
+            tx: best.x, ty: 0, z: best.z, tz: best.z, zz: best.z, T: 0.6, t: 0, dmg: dmg * 2, aoe: 55, crit: false, arc: 0, color: '#ff6d00'
+          });
+          ES.audio.play('fire');
+        } else e.atkT = 0.3;
+      }
+    } else if (id === 'yoonho') {
+      // Tigre blanco: carga hacia la Puerta y luego pelea con las garras
+      if (e.chargeT > 0) {
+        e.chargeT -= dt;
+        e.dir = 1; e.moving = true; e.walk += dt * 40;
+        const x0 = e.x;
+        e.x = Math.min(GATE_X - 60, e.x + 320 * dt);
+        if (e.x >= GATE_X - 60) e.chargeT = 0;
+        for (let i = 0; i < B.ents.length; i++) {
+          const f = B.ents[i];
+          if (f.side !== 'E' || f.dead || e.dashHit[f.id]) continue;
+          if (f.x + f.r >= x0 - 10 && f.x - f.r <= e.x + e.r) {
+            e.dashHit[f.id] = true;
+            damage(f, dmg * 2.5, e);
+            if (!f.dead && !f.boss) { push(f, 90); f.hitTarget = null; f.atkT = Math.max(f.atkT, 0.6); }
+            addFx('slash', f.x, footY(f) - 20 * f.size, 0.2, { dir: 1, color: '#ffffff', r: 26 });
+          }
+        }
+        if (Math.random() < 0.6) smoke(e.x - 20, groundY(e) - 4, 1, '#dfe6ee');
+      } else {
+        const t = nearestFoe(e.x, 600);
+        if (!t) { allyWalk(e, anchor + 40, dt); return; }
+        e.dir = t.x >= e.x ? 1 : -1;
+        if (Math.abs(t.x - e.x) - t.r - e.r > 14) {
+          e.moving = true; e.walk += dt * 20;
+          e.x = U.clamp(e.x + e.dir * 220 * dt, BASE_X + 30, GATE_X - 50);
+        } else {
+          e.moving = false;
+          if (e.atkT <= 0) {
+            e.atkT = 0.45; e.atkAnim = 1;
+            aoeDamage('A', t.x, 26, dmg * 1.1, e);
+            addFx('slash', t.x, footY(t) - 20 * t.size, 0.18, { dir: e.dir, color: '#ffffff', r: 24 });
+            ES.audio.play('hit');
+          }
+        }
+      }
+    } else if (id === 'haein') {
+      // Espadachina: corre al frente y barre la línea
+      const t = nearestFoe(e.x, 700);
+      if (!t) { allyWalk(e, anchor + 30, dt); return; }
+      e.dir = t.x >= e.x ? 1 : -1;
+      if (Math.abs(t.x - e.x) - t.r - e.r > 22) {
+        e.moving = true; e.walk += dt * 28;
+        e.x = U.clamp(e.x + e.dir * 230 * dt, BASE_X + 30, GATE_X - 50);
+      } else {
+        e.moving = false;
+        if (e.atkT <= 0) {
+          e.atkT = 0.5; e.atkAnim = 1; e.alt = !e.alt;
+          const cx = e.x + e.dir * 40;
+          aoeDamage('A', cx, 50, dmg * 1.5, e);
+          addFx('slash', cx, footY(e) - 22, 0.22, { dir: e.dir, color: '#ffe082', r: 46 });
+          ES.audio.play('slash');
+        }
       }
     }
   }
@@ -645,14 +1006,15 @@ ES.battle = (function () {
     if (def.unique && B.ents.some(function (e) { return !e.dead && e.unitId === id; })) return 'alive';
     if (allyCount() >= POP_CAP) return 'cap';
     B.mana -= def.cost;
+    B.summons++;
     B.unitCd[id] = def.unique ? 1 : def.cd;
     const e = makeEnt(def, 'A', D.unitMult(B.unitLvl[id] || 1));
     e.unitId = id; e.unique = !!def.unique;
     e.x = BASE_X + 34 + Math.random() * 10;
     e.riseT = 0.5;
     B.ents.push(e);
-    addFx('pillar', e.x, footY(e), 0.6, { color: def.unique ? '#9b6bff' : '#6f5cff', r: 14 * e.size });
-    smoke(e.x, footY(e) - 6, def.unique ? 14 : 6);
+    addFx('pillar', e.x, groundY(e), 0.6, { color: def.unique ? '#9b6bff' : '#6f5cff', r: 14 * e.size });
+    smoke(e.x, groundY(e) - 6, def.unique ? 14 : 6);
     ES.audio.play(def.unique ? 'unique' : 'summon');
     return 'ok';
   }
@@ -665,6 +1027,7 @@ ES.battle = (function () {
     if ((B.skillCd[id] || 0) > 0) return 'cd';
     const r = SKILL_FN[id] ? SKILL_FN[id](h) : 'no';
     if (r !== 'ok') return r;
+    B.casts++;
     B.skillCd[id] = D.SKILLS[id].cd * B.hs.cdMult;
     return 'ok';
   }
@@ -785,9 +1148,15 @@ ES.battle = (function () {
     B.gate.closing = 0.001;
     B.result = {
       win: true, stars: stars, levelId: B.L.id, gold: Math.round(B.gold), kills: B.kills, raised: B.raised,
-      time: B.t, xp: B.xp, extract: B.L.extract || null, bossName: B.boss ? B.boss.def.name : ''
+      time: B.t, xp: B.xp, extract: B.L.extract || null, bossName: B.boss ? B.boss.def.name : '',
+      killsBy: B.killsBy, floor: B.L.floor || 0
     };
+    Object.assign(B.result, dailyStats());
     emit('end', B.result);
+  }
+  /** Lo que la misión diaria necesita saber de la batalla (también al abandonar). */
+  function dailyStats() {
+    return B ? { summons: B.summons, casts: B.casts, allyCalls: B.allyCalls, bossKills: B.bossKills } : {};
   }
 
   function defeat(reason) {
@@ -798,14 +1167,18 @@ ES.battle = (function () {
     B.shake = 0.6;
     B.result = {
       win: false, reason: reason, stars: 0, levelId: B.L.id, gold: Math.round(B.gold), kills: B.kills,
-      raised: B.raised, time: B.t, xp: B.xp
+      raised: B.raised, time: B.t, xp: B.xp, killsBy: B.killsBy, floor: B.L.floor || 0
     };
+    Object.assign(B.result, dailyStats());
     emit('end', B.result);
   }
 
   /* ---------- Efectos (los dibuja render.js) ---------- */
 
-  function footY(e) { return LANE_Y + (e.z || 0) * DEPTH; }
+  /** Suelo bajo la entidad. */
+  function groundY(e) { return LANE_Y + (e.z || 0) * DEPTH; }
+  /** Pies de la entidad: en el aire si vuela (los efectos y números salen a su altura). */
+  function footY(e) { return groundY(e) - (e.lift || 0); }
 
   function part(x, y, vx, vy, life, color, size, kind) {
     if (B.parts.length > 420) return;
@@ -868,9 +1241,9 @@ ES.battle = (function () {
   return {
     W: W, BASE_X: BASE_X, GATE_X: GATE_X, LANE_Y: LANE_Y, DEPTH: DEPTH, POP_CAP: POP_CAP,
     on: on, create: create, update: update, get: get, end: end,
-    setMove: setMove, summon: summon, cast: cast, extractFx: extractFx,
+    setMove: setMove, summon: summon, cast: cast, callAlly: callAlly, extractFx: extractFx,
     allyCount: function () { return B ? allyCount() : 0; },
     enemiesAlive: function () { return B ? enemiesAlive() : 0; },
-    footY: footY, debugWin: debugWin
+    footY: footY, debugWin: debugWin, dailyStats: dailyStats
   };
 })();

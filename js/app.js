@@ -28,7 +28,7 @@ ES.app = (function () {
      Android vuelve a la pantalla anterior (o pausa la batalla) en
      vez de salir del juego.
      ============================================================ */
-  const PARENT = { map: 'title', prep: 'map', hero: 'title', army: 'title', settings: 'title' };
+  const PARENT = { map: 'title', prep: 'map', hero: 'title', army: 'title', settings: 'title', news: 'title', daily: 'title' };
   let guard = false;
   function ensureGuard() {
     if (guard) return;
@@ -36,12 +36,16 @@ ES.app = (function () {
   }
 
   function open(name, arg) {
+    // Si el juego se ha quedado abierto pasada la medianoche, la misión cambia de día
+    if (name === 'title' || name === 'map' || name === 'daily') S.rollDaily();
     if (name === 'title') UI.renderTitle();
+    else if (name === 'daily') UI.renderDaily(function (id) { SFX.play('click'); open('prep', id); });
     else if (name === 'map') UI.renderMap(function (id) { SFX.play('click'); open('prep', id); });
     else if (name === 'prep') UI.renderPrep(arg, startBattle);
     else if (name === 'hero') renderHero();
     else if (name === 'army') renderArmy();
     else if (name === 'settings') renderSettings();
+    else if (name === 'news') openNews();
     UI.refreshGold();
     UI.show(name);
     if (name !== 'title') ensureGuard();
@@ -70,9 +74,19 @@ ES.app = (function () {
      Pantallas de menú
      ============================================================ */
 
+  /** Muestra las Novedades marcando lo que no habías visto, y da la versión por vista. */
+  function openNews() {
+    const f = S.get().flags;
+    const before = f.news;
+    UI.renderNews(before);
+    if (before !== U.VERSION) { f.news = U.VERSION; S.commit('flags'); }
+  }
+
   function renderHero() {
     UI.renderHero(function (stat) {
       if (S.spendPoint(stat)) { SFX.play('click'); renderHero(); UI.refreshGold(); }
+    }, function (id) {
+      if (S.setWeapon(id)) { SFX.play('levelup'); UI.toast('Arma equipada: ' + D.WEAPONS[id].name); renderHero(); }
     });
   }
 
@@ -112,11 +126,22 @@ ES.app = (function () {
         s.levels[L.id] = r;
       });
       s.hero.cls = s.hero.cls || 'Nigromante';
+      // Pisos del castillo hasta el 20 (y con ellos las dagas de Baran)
+      s.castle.best = Math.max(s.castle.best, 20);
       D.UNIT_ORDER.forEach(function (id) {
         if (s.deck.length < D.DECK_SIZE && s.deck.indexOf(id) < 0) s.deck.push(id);
       });
       S.commit('unlock');
       UI.toast('Todo desbloqueado');
+    },
+    /** Hace como si ayer no hubieras completado la misión: hoy sale la Zona de penalización. */
+    debugPenalty: function () {
+      const d = S.get().daily;
+      if (!S.dailyOpen()) { UI.toast('Despeja antes la Puerta 1', 'warn'); return; }
+      d.day = '2000-01-01'; d.done = false;
+      S.rollDaily();
+      S.commit('daily');
+      UI.toast('Zona de penalización abierta (mira Misión diaria o Puertas)');
     },
     resetSave: function () {
       UI.confirmBox('Borrar la partida', 'Se perderá todo tu progreso en este navegador. Si quieres conservarlo, guarda antes una copia.',
@@ -246,11 +271,11 @@ ES.app = (function () {
     BT.on(onBattleEvent);
     const B = BT.create(levelId, s, {
       addXp: function (n) { const ups = S.addXp(n); S.save(); return ups; },
-      heroStats: function () { return D.heroStats(S.get().hero); }
+      heroStats: function () { return D.heroStats(S.get().hero, S.get().weapon); }
     });
     R.resetScene();
     open('battle');
-    UI.buildHud(B, summon, cast);
+    UI.buildHud(B, summon, cast, callAlly);
     resize();
     speed = s.settings.speed;
     updateSpeedBtn();
@@ -260,8 +285,26 @@ ES.app = (function () {
     last = performance.now(); acc = 0; renderTime = 0;
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(frame);
-    UI.banner('Puerta ' + levelId, B.L.name);
+    UI.banner(D.gateLabel(B.L), B.L.name);
+    dailySaid = {}; lastDailyCheck = 0;
+    if (B.L.penalty) UI.sysMsg('Has entrado en la Zona de penalización. Sobrevive hasta que acabe el tiempo.', 'warn');
     if (!s.flags.tutorial) showTutorial();
+  }
+
+  /* Misión diaria en directo: avisa en cuanto una tarea llega a su cifra
+     (lo que depende de ganar se cuenta al acabar). */
+  let dailySaid = {}, lastDailyCheck = 0;
+  function checkDailyLive(B) {
+    const d = S.get().daily;
+    if (!S.dailyOpen() || d.done || d.day !== S.todayKey()) return;
+    const r = Object.assign({ win: false, kills: B.kills, raised: B.raised }, BT.dailyStats());
+    const c = S.dailyCounts(r, B.L);
+    d.tasks.forEach(function (t) {
+      if (dailySaid[t.k] || t.n >= t.goal || t.n + (c[t.k] || 0) < t.goal) return;
+      dailySaid[t.k] = true;
+      SFX.play('levelup');
+      UI.sysMsg('Misión diaria: «' + D.DAILY_TASKS[t.k].label + '» completada [' + t.goal + '/' + t.goal + '].');
+    });
   }
 
   function stopBattle() {
@@ -288,6 +331,7 @@ ES.app = (function () {
     }
     viewW = R.draw(ctx, B, canvas.width, canvas.height, paused ? 0 : dt * speed, renderTime);
     if (now - lastMinimap > 100) { R.drawMinimap(mmCtx, B, mm.width, mm.height, viewW); lastMinimap = now; }
+    if (now - lastDailyCheck > 500 && !B.over) { lastDailyCheck = now; checkDailyLive(B); }
     UI.updateHud(B);
   }
 
@@ -322,6 +366,16 @@ ES.app = (function () {
     if (r === 'none') UI.toast('No hay enemigos caídos cerca de Jinwoo');
   }
 
+  function callAlly() {
+    if (paused) return;
+    const r = BT.callAlly();
+    if (r === 'ok') { vibrate(15); return; }
+    const b = UI.allyButton();
+    if (b) UI.flashButton(b);
+    SFX.play('deny');
+    if (r === 'active') UI.toast('Ya está en el campo');
+  }
+
   let lastBaseMsg = 0;
   function onBattleEvent(type, d) {
     if (type === 'wave') {
@@ -347,6 +401,14 @@ ES.app = (function () {
       if (now - lastBaseMsg > 9000) { lastBaseMsg = now; UI.sysMsg('Los enemigos atacan tu Barrera.', 'warn'); }
     } else if (type === 'heroHit') {
       vibrate(10);
+    } else if (type === 'ally') {
+      UI.banner(D.HUNTERS[d.id].name, 'acude a tu llamada');
+    } else if (type === 'survive') {
+      if (d.start) { UI.banner('¡Sobrevive!', 'Aguanta ' + Math.round(d.left / 60) + ' minutos'); SFX.play('wave'); }
+      else UI.sysMsg(d.left >= 60 ? 'Tiempo restante: 1 minuto.' : 'Tiempo restante: ' + d.left + ' segundos.', d.left <= 10 ? 'warn' : '');
+    } else if (type === 'hunt') {
+      SFX.play('arise');
+      UI.sysMsg('Una sombra responde a tu llamada: «' + D.UNITS[d.unit].name + '» se unirá a tu ejército al acabar la batalla.');
     } else if (type === 'end') {
       onEnd(d);
     }
@@ -392,10 +454,13 @@ ES.app = (function () {
   function showResults(r) {
     const out = S.applyResult(r);
     UI.refreshGold();
-    const L = D.LEVELS.find(function (l) { return l.id === r.levelId; });
-    const next = D.LEVELS.find(function (l) { return l.id === r.levelId + 1; });
+    const L = D.level(r.levelId);
+    const opened = L.floor || L.penalty ? [] : D.gatesOpenedBy(r.levelId);
+    // En los pisos del castillo, «Siguiente» sube un piso
+    const next = L.penalty ? null : L.floor ? (r.win ? D.castleFloor(L.floor + 1) : null) : opened.filter(function (l) { return !l.special; })[0] || null;
     const s = S.get();
-    const reason = r.win ? 'Puerta despejada' : r.reason === 'hero' ? 'Jinwoo ha caído' : r.reason === 'base' ? 'La Barrera se ha roto' : 'Has abandonado la Puerta';
+    const reason = r.win ? (L.penalty ? 'Has sobrevivido' : L.floor ? 'Piso superado' : 'Puerta despejada')
+      : r.reason === 'hero' ? 'Jinwoo ha caído' : r.reason === 'base' ? 'La Barrera se ha roto' : L.penalty ? 'Has salido de la zona' : 'Has abandonado la Puerta';
     const mins = Math.floor(r.time / 60), secs = Math.floor(r.time % 60);
     const rows = el('div', { class: 'results' }, [
       kv('Oro', '+' + U.fmt(r.gold + out.bonus) + (out.bonus ? ' (' + U.fmt(out.bonus) + ' de recompensa)' : '')),
@@ -405,21 +470,46 @@ ES.app = (function () {
       kv('Tiempo', mins + ':' + String(secs).padStart(2, '0'))
     ]);
     const unlocks = [];
-    out.units.forEach(function (id) { if (id !== r.extracted) unlocks.push('Nueva sombra: ' + D.UNITS[id].name); });
+    out.units.forEach(function (id) {
+      if (id === r.extracted) return;
+      const hu = D.UNITS[id].hunt;
+      unlocks.push(hu ? 'Sombra extraída: ' + D.UNITS[id].name + ' (has abatido ' + hu.n + ' ' + hu.label + ')' : 'Nueva sombra: ' + D.UNITS[id].name);
+    });
     out.skills.forEach(function (id) { unlocks.push('Nueva habilidad: ' + D.SKILLS[id].name); });
-    if (out.cls) unlocks.push('Cambio de clase: ' + out.cls);
-    if (r.win && out.first && next) unlocks.push('Se abre la Puerta ' + next.id + ': ' + next.name);
+    out.hunters.forEach(function (id) { unlocks.push('Nuevo cazador aliado: ' + D.HUNTERS[id].name + ' (' + D.HUNTERS[id].role + ')'); });
+    if (out.weapon) unlocks.push('Nueva arma: ' + D.WEAPONS[out.weapon].name + (s.weapon === out.weapon ? ' (equipada)' : ''));
+    if (out.cls) unlocks.push('Cambio de clase: ' + out.cls + '. Jinwoo cambia de aspecto.');
+    if (out.record) unlocks.push('Nuevo récord en el castillo: piso ' + out.record);
+    if (r.win && out.first) opened.forEach(function (g) { unlocks.push('Se abre la ' + D.gateLabel(g) + ': ' + g.name); });
+    if (r.win && out.first && r.levelId === D.CASTLE_GATE) unlocks.push('Se abren los pisos del Castillo del Demonio: sube todo lo que puedas.');
+    if (out.penalty) unlocks.push('Zona de penalización superada: +' + out.points + ' punto de estado.');
+    if (out.dailyOpened) unlocks.push('El Sistema te asigna tu primera Misión diaria: mírala en la pantalla de inicio.');
+    // Misión diaria: cómo va (o la recompensa si se acaba de completar)
+    let daily = null;
+    if (out.daily) {
+      const dr = out.daily.reward;
+      daily = el('div', { class: 'results__daily' + (dr ? ' is-done' : '') }, [
+        el('p', { class: 'results__dtitle', text: dr ? '¡Misión diaria completada!' : 'Misión diaria' }),
+        el('ul', {}, out.daily.tasks.map(function (t) {
+          return el('li', { class: t.n >= t.goal ? 'is-done' : '', text: D.DAILY_TASKS[t.k].label + ' [' + U.fmt(t.n) + '/' + U.fmt(t.goal) + ']' });
+        })),
+        dr ? el('p', { class: 'results__dreward', text: 'Recompensa: +' + U.fmt(dr.gold) + ' de oro, +' + dr.points + ' puntos de estado y la caja: ' + dr.box + '.' }) : null
+      ]);
+      if (dr) { SFX.play('levelup'); }
+    }
     const actions = [];
-    if (r.win && next) actions.push(UI.btn('Siguiente Puerta', modalThen(function () { stopBattle(); open('prep', next.id); }), 'btn--primary'));
-    actions.push(UI.btn('Repetir', modalThen(function () { stopBattle(); startBattle(L.id); }), r.win && next ? '' : 'btn--primary'));
-    actions.push(UI.btn('Puertas', modalThen(toMap)));
+    if (r.win && next) actions.push(UI.btn(L.floor ? 'Siguiente piso' : 'Siguiente Puerta', modalThen(function () { stopBattle(); open('prep', next.id); }), 'btn--primary'));
+    // La Zona de penalización solo se puede repetir mientras no la hayas superado
+    if (!(L.penalty && r.win)) actions.push(UI.btn('Repetir', modalThen(function () { stopBattle(); startBattle(L.id); }), r.win && next ? '' : 'btn--primary'));
+    actions.push(UI.btn('Puertas', modalThen(toMap), L.penalty && r.win ? 'btn--primary' : ''));
     UI.modal([
       el('p', { class: 'sys-tag', text: 'SISTEMA' }),
-      el('h3', { class: 'win__title win__title--big' + (r.win ? '' : ' is-loss'), text: r.win ? 'VICTORIA' : 'DERROTA' }),
-      el('p', { class: 'win__text win__text--center', text: reason + ' · Puerta ' + L.id + ': ' + L.name }),
+      el('h3', { class: 'win__title win__title--big' + (r.win ? '' : ' is-loss'), text: r.win ? (L.penalty ? 'SUPERADA' : 'VICTORIA') : 'DERROTA' }),
+      el('p', { class: 'win__text win__text--center', text: reason + ' · ' + (L.penalty ? L.name : D.gateLabel(L) + ': ' + L.name) }),
       r.win ? el('div', { class: 'results__stars' }, UI.stars(r.stars, 30)) : null,
       rows,
       unlocks.length ? el('ul', { class: 'unlocks' }, unlocks.map(function (t) { return el('li', { text: t }); })) : null,
+      daily,
       s.hero.points > 0 ? el('p', { class: 'win__text win__text--center hint', text: 'Tienes ' + s.hero.points + ' puntos de estadística sin repartir.' }) : null,
       !r.win ? el('p', { class: 'win__text win__text--center hint', text: 'Consejo: mejora tus sombras con el oro ganado o reparte puntos en la Ventana de estado.' }) : null,
       el('div', { class: 'win__actions' }, actions)
@@ -443,7 +533,7 @@ ES.app = (function () {
     ];
     UI.modal([
       el('h3', { class: 'win__title', text: 'PAUSA' }),
-      el('p', { class: 'win__text', text: 'Puerta ' + B.L.id + ' · ' + B.L.name }),
+      el('p', { class: 'win__text', text: D.gateLabel(B.L) + ' · ' + B.L.name }),
       el('div', { class: 'win__actions win__actions--col' }, actions)
     ], { onClose: runAfterModal(resume) });
   }
@@ -454,7 +544,7 @@ ES.app = (function () {
   function abandon() {
     const B = BT.get();
     if (B && !B.over) {
-      S.applyResult({ win: false, reason: 'abandon', stars: 0, levelId: B.L.id, gold: Math.round(B.gold), kills: B.kills, raised: B.raised, time: B.t, xp: B.xp });
+      S.applyResult(Object.assign({ win: false, reason: 'abandon', stars: 0, levelId: B.L.id, gold: Math.round(B.gold), kills: B.kills, raised: B.raised, time: B.t, xp: B.xp, killsBy: B.killsBy }, BT.dailyStats()));
     }
     stopBattle();
   }
@@ -565,6 +655,7 @@ ES.app = (function () {
       else if (/^Digit[1-9]$/.test(ev.code)) { const id = B.deck[Number(ev.code.slice(5)) - 1]; if (id) summon(id); }
       else if (ev.code === 'KeyQ' && B.skills[0]) cast(B.skills[0]);
       else if (ev.code === 'KeyE' && B.skills[1]) cast(B.skills[1]);
+      else if (ev.code === 'KeyR' && B.allyId) callAlly();
       else if (ev.code === 'Space' || ev.code === 'KeyP' || ev.code === 'Escape') {
         ev.preventDefault();
         if (UI.isModalOpen()) { if (paused && running) UI.closeModal(); } else pause();
@@ -694,7 +785,14 @@ ES.app = (function () {
     open('title');
     if (status === 'corrupt') UI.toast('La partida guardada estaba dañada: se ha guardado una copia y se empieza de cero.', 'warn');
     else if (status === 'blocked') UI.toast('Este navegador no deja guardar: la partida no se conservará.', 'warn');
+    else if (status === 'ok' && S.get().stats.battles > 0 && S.get().flags.news !== U.VERSION) {
+      // Partida de antes de esta versión: un aviso al abrir, y «NUEVO» en el botón hasta que lo mires
+      UI.toast('Actualizado a la v' + U.VERSION + '. Mira las Novedades en la pantalla de inicio.');
+    } else if (S.penaltyId()) {
+      UI.toast('Ayer no completaste la misión diaria: hoy te espera la Zona de penalización.', 'warn');
+    }
     checkBuildMatch();
+    if (!D.CHANGELOG.length || D.CHANGELOG[0].v !== U.VERSION) console.warn('Novedades: falta la entrada de la v' + U.VERSION + ' en data.js');
   }
 
   function showStartupError(err) {

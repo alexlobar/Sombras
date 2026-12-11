@@ -8,8 +8,8 @@ ES.utils = (function () {
 
   // Fuente de verdad de la versión. Tiene que coincidir con CACHE en sw.js
   // y con data-build en index.html (si no, el móvil puede mezclar archivos).
-  const VERSION = '0.1.0';
-  const BUILD_DATE = '2026-12-10';
+  const VERSION = '0.1.5';
+  const BUILD_DATE = '2026-12-11';
 
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function lerp(a, b, t) { return a + (b - a) * t; }

@@ -12,7 +12,11 @@ ES.data = (function () {
      cost: maná para invocar · cd: segundos entre invocaciones
      unique: solo una viva a la vez (las sombras con nombre)
      range: distancia de ataque medida de borde a borde
-     upg: precio en oro de la mejora a nivel 2 (luego ×1,5 por nivel) */
+     upg: precio en oro de la mejora a nivel 2 (luego ×1,5 por nivel)
+     hunt: se extrae sola al abatir n enemigos de ese tipo (sumando todas las batallas)
+     fly: vuela; le alcanzan los ataques a distancia, otros voladores, Jinwoo y los jefes,
+          y el cuerpo a cuerpo solo cuando baja a atacar
+     hunter: prefiere a los enemigos que atacan a distancia hasta esa distancia */
   const UNITS = {
     soldado: {
       name: 'Soldado de sombra', role: 'Cuerpo a cuerpo',
@@ -31,6 +35,34 @@ ES.data = (function () {
       desc: 'Golpea desde detrás de la primera línea. +50 % de daño contra bestias.',
       cost: 20, cd: 1.5, hp: 80, dmg: 11, atk: 1.1, range: 26, speed: 44, vsBeast: 1.5, upg: 40,
       art: { body: 'human', weapon: 'spear', helm: 'hood', bulk: 1.05 }
+    },
+    guardia: {
+      name: 'Caballero de sombra', role: 'Primera línea acorazada',
+      desc: 'Extraído de los caballeros del templo. Más caro que el soldado, pero aguanta mucho más.',
+      cost: 24, cd: 2, hp: 135, dmg: 11, atk: 1.1, range: 8, speed: 38, armor: 0.3, upg: 50,
+      hunt: { foe: 'caballero', n: 10, label: 'caballeros del templo' },
+      art: { body: 'human', weapon: 'shield', helm: 'knight', bulk: 1.2, height: 1.05 }
+    },
+    mago: {
+      name: 'Mago de sombra', role: 'Fuego en área',
+      desc: 'Extraído de los chamanes orcos. Lanza bolas de fuego que dañan a grupos desde atrás.',
+      cost: 30, cd: 3, hp: 45, dmg: 11, atk: 2.2, range: 170, speed: 36, ranged: true, proj: 'fireball', aoe: 34, upg: 55,
+      hunt: { foe: 'orco_chaman', n: 8, label: 'chamanes orcos' },
+      art: { body: 'human', weapon: 'staff', helm: 'hat', accent: '#b388ff', bulk: 0.95 }
+    },
+    elfo: {
+      name: 'Arquero gélido', role: 'A distancia · ralentiza',
+      desc: 'Extraído de los elfos de hielo. Sus flechas frenan a los enemigos rápidos.',
+      cost: 20, cd: 2, hp: 40, dmg: 8, atk: 1.4, range: 185, speed: 42, ranged: true, proj: 'icebolt', upg: 45,
+      hunt: { foe: 'elfo_hielo', n: 15, label: 'elfos de hielo' },
+      art: { body: 'human', weapon: 'bow', helm: 'ears', accent: '#80d8ff', bulk: 0.85, height: 1.05 }
+    },
+    hormiga: {
+      name: 'Hormiga de sombra', role: 'Rápida · roba vida',
+      desc: 'Extraída de las hormigas soldado. Llega la primera al frente y se cura al morder.',
+      cost: 18, cd: 1.2, hp: 75, dmg: 9, atk: 0.7, range: 8, speed: 82, armor: 0.1, lifesteal: 0.15, upg: 45,
+      hunt: { foe: 'hormiga', n: 30, label: 'hormigas soldado' },
+      art: { body: 'ant' }
     },
     iron: {
       name: 'Iron', role: 'Tanque', unique: true,
@@ -51,6 +83,12 @@ ES.data = (function () {
       size: 1.2, upg: 90,
       art: { body: 'human', weapon: 'staff', helm: 'tusks', accent: '#ff9800', bulk: 1.3, height: 1.15 }
     },
+    kaisel: {
+      name: 'Kaisel', role: 'Dragón volador', unique: true,
+      desc: 'El dragón alado del Castillo del Demonio. Vuela por encima de la primera línea y caza a los que atacan desde atrás. El cuerpo a cuerpo solo le alcanza cuando baja a morder.',
+      cost: 70, cd: 12, hp: 350, dmg: 27, atk: 0.9, range: 14, speed: 88, fly: true, hunter: 420, size: 1.5, upg: 100,
+      art: { body: 'wyvern', kind: 'kaisel' }
+    },
     tank: {
       name: 'Tank', role: 'Bestia', unique: true,
       desc: 'Oso de hielo descomunal. Arrolla y empuja a los enemigos.',
@@ -66,7 +104,8 @@ ES.data = (function () {
       art: { body: 'ant', kind: 'king', accent: '#7c4dff' }
     }
   };
-  const UNIT_ORDER = ['soldado', 'arquero', 'lancero', 'iron', 'igris', 'tusk', 'tank', 'beru'];
+  const UNIT_ORDER = ['soldado', 'arquero', 'lancero', 'guardia', 'mago', 'elfo', 'hormiga',
+    'iron', 'igris', 'tusk', 'kaisel', 'tank', 'beru'];
 
   /* ---------- Enemigos ----------
      pts: lo que "cuesta" en el presupuesto de una oleada
@@ -116,6 +155,41 @@ ES.data = (function () {
       name: 'Hormiga soldado', hp: 160, dmg: 14, atk: 1.0, range: 8, speed: 72, armor: 0.2, gold: 12, xp: 16, pts: 7, beast: true, size: 1,
       art: { body: 'ant', shell: '#4a2c1a', eye: '#ff1744' }
     },
+    demonio: {
+      name: 'Demonio guerrero', hp: 180, dmg: 15, atk: 1.1, range: 8, speed: 38, armor: 0.1, gold: 8, xp: 11, pts: 4.5, size: 1.15,
+      art: { body: 'human', skin: '#8e2a33', cloth: '#2a0d14', weapon: 'spear', helm: 'horns', eye: '#ffd740', height: 1.1, bulk: 1.25 }
+    },
+    brujo: {
+      name: 'Brujo demonio', hp: 85, dmg: 11, atk: 2.4, range: 185, speed: 30, ranged: true, proj: 'fireball', aoe: 30,
+      gold: 9, xp: 12, pts: 4.5, size: 1.05,
+      art: { body: 'human', skin: '#8e2a33', cloth: '#4a0e2a', weapon: 'staff', helm: 'horns', accent: '#ff1744', eye: '#ffd740', bulk: 1 }
+    },
+    sabueso: {
+      name: 'Sabueso infernal', hp: 70, dmg: 10, atk: 0.8, range: 6, speed: 92, gold: 4, xp: 6, pts: 2.2, beast: true, size: 0.95,
+      art: { body: 'beast', kind: 'wolf', fur: '#4a1f1f', eye: '#ff9100', mane: true }
+    },
+    // venom: su mordisco ralentiza
+    serpiente: {
+      name: 'Serpiente de colmillo azul', hp: 40, dmg: 6, atk: 0.9, range: 6, speed: 66, venom: true, gold: 3, xp: 4, pts: 1.4, beast: true, size: 0.9,
+      art: { body: 'serpent', skin: '#2f6fb0', belly: '#9cc7e8', eye: '#ffeb3b' }
+    },
+    estatua: {
+      name: 'Estatua del templo', hp: 300, dmg: 20, atk: 1.6, range: 10, speed: 24, armor: 0.3, gold: 14, xp: 18, pts: 8, size: 1.3,
+      art: { body: 'human', skin: '#8d8778', cloth: '#6f6a5e', weapon: 'axe', helm: 'knight', eye: '#ff1744', bulk: 1.35, height: 1.1 }
+    },
+    // Zona de penalización (misión diaria sin completar)
+    ciempies: {
+      name: 'Ciempiés del desierto', hp: 60, dmg: 8, atk: 0.8, range: 8, speed: 58, gold: 3, xp: 5, pts: 2, beast: true, size: 1.25,
+      art: { body: 'centipede', skin: '#3d1509', belly: '#f0a850', legs: '#d9893a', eye: '#ffeb3b' }
+    },
+    ciempies_gigante: {
+      name: 'Ciempiés gigante', hp: 600, dmg: 22, atk: 1.1, range: 12, speed: 30, armor: 0.2, gold: 30, xp: 40, pts: 12, beast: true, size: 1.7,
+      art: { body: 'centipede', kind: 'giant', skin: '#26090a', belly: '#c0502a', legs: '#a8401c', accent: '#ff7043', eye: '#ff3d00' }
+    },
+    demonio_noble: {
+      name: 'Demonio noble', hp: 360, dmg: 22, atk: 1.2, range: 10, speed: 34, armor: 0.25, gold: 16, xp: 22, pts: 9, size: 1.3,
+      art: { body: 'human', skin: '#5a1a3a', cloth: '#1a0712', weapon: 'greatsword', helm: 'horns', accent: '#ff3d71', eye: '#ffd740', height: 1.15, bulk: 1.3 }
+    },
 
     /* ---------- Jefes de Puerta ---------- */
     jefe_goblin: {
@@ -128,8 +202,17 @@ ES.data = (function () {
       abilities: [{ type: 'summon', every: 12, unit: 'lobo', count: 2, label: 'Aullido de la manada' }],
       art: { body: 'beast', kind: 'wolf', fur: '#455a64', eye: '#ff1744', mane: true }
     },
+    kasaka: {
+      name: 'Kasaka, la serpiente de colmillo azul', boss: true, hp: 950, dmg: 18, atk: 1.1, range: 14, speed: 34, venom: true,
+      gold: 70, xp: 70, mana: 40, beast: true, size: 1.9,
+      abilities: [
+        { type: 'slam', every: 8, radius: 85, mult: 1.4, color: '#40c4ff', label: 'Coletazo' },
+        { type: 'summon', every: 12, unit: 'serpiente', count: 2, label: 'Las crías salen del agua' }
+      ],
+      art: { body: 'serpent', kind: 'kasaka', skin: '#2a64c9', belly: '#a8d4ff', accent: '#40c4ff', eye: '#ffea00' }
+    },
     comandante: {
-      name: 'Comandante de sangre', boss: true, hp: 1500, dmg: 30, atk: 0.8, range: 14, speed: 42, armor: 0.3, gold: 80, xp: 90, mana: 50, size: 1.4,
+      name: 'Igris, comandante de sangre', boss: true, hp: 1500, dmg: 30, atk: 0.8, range: 14, speed: 42, armor: 0.3, gold: 80, xp: 90, mana: 50, size: 1.4,
       abilities: [{ type: 'slam', every: 7, radius: 80, mult: 1.6, label: 'Tajo carmesí' }],
       art: { body: 'human', skin: '#8d1c1c', cloth: '#5a0f0f', weapon: 'greatsword', helm: 'plume', accent: '#ff1744', eye: '#ff5252', bulk: 1.15, height: 1.1 }
     },
@@ -147,13 +230,13 @@ ES.data = (function () {
       art: { body: 'human', skin: '#3f6b2c', cloth: '#3e2723', weapon: 'axe', helm: 'horns', eye: '#ff3d00', bulk: 1.5, height: 1.1 }
     },
     gran_chaman: {
-      name: 'Gran chamán orco', boss: true, hp: 1700, dmg: 30, atk: 2.0, range: 210, speed: 26, ranged: true, proj: 'fireball', aoe: 70,
+      name: 'Kargalgan, gran chamán orco', boss: true, hp: 1700, dmg: 30, atk: 2.0, range: 210, speed: 26, ranged: true, proj: 'fireball', aoe: 70,
       gold: 140, xp: 150, mana: 60, size: 1.5,
       abilities: [{ type: 'summon', every: 14, unit: 'orco', count: 2, label: 'Invoca guerreros' }],
       art: { body: 'human', skin: '#3f6b2c', cloth: '#4a148c', weapon: 'staff', helm: 'horns', accent: '#ff5722', eye: '#ffea00', bulk: 1.3, height: 1.1 }
     },
     jefe_elfo: {
-      name: 'Señor de los elfos de hielo', boss: true, hp: 2400, dmg: 34, atk: 0.7, range: 10, speed: 55, gold: 160, xp: 180, mana: 70, size: 1.4,
+      name: 'Baruka, señor de los elfos de hielo', boss: true, hp: 2400, dmg: 34, atk: 0.7, range: 10, speed: 55, gold: 160, xp: 180, mana: 70, size: 1.4,
       abilities: [{ type: 'frenzy', below: 0.5, label: 'Furia helada' }],
       art: { body: 'human', skin: '#b0bec5', cloth: '#01579b', weapon: 'daggers', helm: 'ears', eye: '#40c4ff', bulk: 1, height: 1.1 }
     },
@@ -176,8 +259,110 @@ ES.data = (function () {
         { type: 'slam', every: 8, radius: 90, mult: 1.6, label: 'Garras' }
       ],
       art: { body: 'ant', kind: 'king', shell: '#2b1d14', accent: '#b71c1c', eye: '#ff1744' }
+    },
+    guiverno: {
+      // Vuela: tus sombras cuerpo a cuerpo solo le alcanzan cuando baja a atacar. Caza a los que atacan a distancia.
+      name: 'Guiverno del castillo', boss: true, fly: true, hunter: 520, hp: 2700, dmg: 28, atk: 1.1, range: 14, speed: 58,
+      gold: 150, xp: 170, mana: 60, size: 1.75,
+      abilities: [
+        { type: 'slam', every: 9, radius: 90, mult: 1.3, color: '#ff6d00', label: 'Aliento de fuego' },
+        { type: 'summon', every: 15, unit: 'sabueso', count: 2, label: 'Los sabuesos acuden' }
+      ],
+      art: { body: 'wyvern', skin: '#7a2636', cloth: '#9a3344', accent: '#ff8a3d', eye: '#ffd740' }
+    },
+
+    /* ---------- Jefes del Castillo del Demonio y del templo ----------
+       strike: marca círculos en el suelo y, tras `warn` segundos, cae el golpe
+       (rayo, mirada o magma). `hero: true` apunta primero a Jinwoo: hay que apartarse.
+       anchor: no se mueve; aparece a esa distancia de la Puerta. */
+    cerbero: {
+      name: 'Cerbero, guardián de la entrada', boss: true, hp: 3000, dmg: 30, atk: 0.9, range: 12, speed: 60, armor: 0.15,
+      gold: 150, xp: 170, mana: 60, beast: true, size: 2.0,
+      abilities: [
+        { type: 'slam', every: 7, radius: 95, mult: 1.3, color: '#ff6d00', label: 'Triple mordisco' },
+        { type: 'summon', every: 13, unit: 'sabueso', count: 2, label: 'Aullido del infierno' },
+        { type: 'frenzy', below: 0.4, label: 'Las tres cabezas rugen' }
+      ],
+      art: { body: 'beast', kind: 'wolf', heads: 3, fur: '#2b2230', eye: '#ff6d00', mane: true }
+    },
+    vulcan: {
+      name: 'Vulcan, señor del fuego', boss: true, hp: 5000, dmg: 36, atk: 1.4, range: 16, speed: 30, armor: 0.2,
+      gold: 400, xp: 380, mana: 90, size: 2.1,
+      abilities: [
+        { type: 'slam', every: 9, radius: 100, mult: 1.4, color: '#ff6d00', label: 'Puño de magma' },
+        { type: 'strike', every: 9, count: 3, radius: 42, mult: 1.6, warn: 1.2, color: '#ff6d00', kind: 'meteor', label: 'Lluvia de magma' },
+        { type: 'summon', every: 14, unit: 'sabueso', count: 3, label: 'Los sabuesos de Vulcan' }
+      ],
+      art: { body: 'human', skin: '#7a2412', cloth: '#2a0a06', weapon: 'greatsword', helm: 'horns', accent: '#ff6d00', eye: '#ffab00', bulk: 1.7, height: 1.15 }
+    },
+    baran: {
+      name: 'Baran, el Rey Demonio', boss: true, hp: 7500, dmg: 42, atk: 1.0, range: 16, speed: 40, armor: 0.25,
+      gold: 700, xp: 600, mana: 120, size: 1.9,
+      abilities: [
+        { type: 'strike', every: 6, count: 3, radius: 40, mult: 1.8, warn: 1.0, color: '#7fd8ff', kind: 'bolt', hero: true, label: 'Rayos del Rey Demonio' },
+        { type: 'summon', every: 18, unit: 'demonio_noble', count: 1, label: 'La guardia del Rey' },
+        { type: 'frenzy', below: 0.5, label: 'Ira del Rey Demonio' }
+      ],
+      art: { body: 'human', skin: '#4a2a5a', cloth: '#14081c', weapon: 'spear', helm: 'demonking', accent: '#7fd8ff', eye: '#7fd8ff', hair: '#e8e8f0', bulk: 1.3, height: 1.2, coat: true }
+    },
+    estatua_dios: {
+      name: 'La Estatua del Dios', boss: true, anchor: 150, hp: 6500, dmg: 40, atk: 1.8, range: 30, speed: 0, armor: 0.3,
+      gold: 600, xp: 520, mana: 100, size: 2.4,
+      abilities: [
+        { type: 'strike', every: 5, count: 2, radius: 38, mult: 1.6, warn: 1.1, color: '#ff1744', kind: 'beam', hero: true, label: 'Mirada del Dios' },
+        { type: 'summon', every: 20, unit: 'estatua', count: 1, label: 'Las estatuas despiertan' },
+        { type: 'frenzy', below: 0.35, label: 'La Estatua sonríe' }
+      ],
+      art: { body: 'statue', skin: '#9a9282', cloth: '#7d7566', eye: '#ff1744' }
     }
   };
+
+  /* ---------- Cazadores aliados («llamada de ayuda») ----------
+     Uno por batalla. Aparecen `dur` segundos, no se les puede atacar y su fuerza
+     sale del daño de Jinwoo. gate: Puerta que hay que despejar para llamarlos. */
+  const HUNTERS = {
+    joohee: {
+      name: 'Lee Joo-Hee', role: 'Sanadora', cd: 45, dur: 10, gate: 1,
+      desc: 'Se queda detrás de Jinwoo y cura cada poco a Jinwoo y a las sombras que tiene cerca, y un poco a la Barrera.',
+      art: { body: 'human', skin: '#f3dcc9', cloth: '#e9e4d6', weapon: 'staff', helm: 'longhair', hair: '#3a2a22', accent: '#7dffb0', eye: '#5b4636', bulk: 0.85 }
+    },
+    jinho: {
+      name: 'Yoo Jinho', role: 'Escudo de la Barrera', cd: 55, dur: 12, gate: 2,
+      desc: 'Se planta delante de la Barrera con su escudo: la Barrera recibe un 70 % menos de daño y los enemigos sueltan el doble de oro mientras está.',
+      art: { body: 'human', skin: '#f1d8c2', cloth: '#d9dde6', weapon: 'shield', helm: 'hair', hair: '#2a2118', accent: '#ffca28', eye: '#3b2e25' }
+    },
+    yoonho: {
+      name: 'Baek Yoonho', role: 'Bestia blanca', cd: 50, dur: 10, gate: 5,
+      desc: 'Se transforma en un tigre blanco, carga por el carril tumbando y empujando a los enemigos y luego pelea con las garras.',
+      art: { body: 'beast', kind: 'tiger', fur: '#eceff1', eye: '#ffd54f', stripes: '#263238' }
+    },
+    jongin: {
+      name: 'Choi Jong-In', role: 'Lluvia de fuego', cd: 60, dur: 10, gate: 7,
+      desc: 'Se queda atrás y hace caer bolas de fuego sobre los grupos de enemigos. Alcanza a los voladores.',
+      art: { body: 'human', skin: '#f0d6c0', cloth: '#7f1d1d', weapon: 'staff', helm: 'hair', hair: '#1b1b1b', accent: '#ff6d00', eye: '#3b2e25' }
+    },
+    haein: {
+      name: 'Cha Hae-In', role: 'Espadachina', cd: 60, dur: 10, gate: 9,
+      desc: 'Corre al frente y barre la línea con tajos de espada muy rápidos.',
+      art: { body: 'human', skin: '#f6e0cf', cloth: '#cfd8e3', weapon: 'sword', helm: 'longhair', hair: '#e6cf8a', accent: '#ffe082', eye: '#6d4c41', bulk: 0.9, height: 1.02 }
+    }
+  };
+  const HUNTER_ORDER = ['joohee', 'jinho', 'yoonho', 'jongin', 'haein'];
+
+  /* ---------- Armas de Jinwoo ----------
+     dmg: multiplica su daño · poison: daño extra repartido en 3 s · chain: probabilidad de rayo */
+  const WEAPONS = {
+    daga: { name: 'Dagas de acero', desc: 'Las dagas de siempre. Sin efectos.', dmg: 1, edge: '#62d3ff' },
+    kasaka: {
+      name: 'Colmillo de Kasaka', desc: '+15 % de daño. Cada golpe envenena: un 30 % más de daño durante 3 s.',
+      dmg: 1.15, poison: 0.3, edge: '#3dffb5', src: 'Vence a Kasaka en su Guarida (Puerta especial)'
+    },
+    baran: {
+      name: 'Dagas del Rey Demonio', desc: '+35 % de daño. Uno de cada cuatro golpes suelta un rayo que salta a 2 enemigos cercanos.',
+      dmg: 1.35, chain: 0.25, edge: '#9fd8ff', src: 'Vence a Baran en el piso 20 del Castillo del Demonio'
+    }
+  };
+  const WEAPON_ORDER = ['daga', 'kasaka', 'baran'];
 
   /* ---------- Habilidades del cazador (solo recarga, sin coste) ---------- */
   const SKILLS = {
@@ -215,7 +400,11 @@ ES.data = (function () {
     temple: { sky: ['#0d0707', '#2a1212'], far: '#211010', mid: '#2e1717', ground: ['#2b2222', '#140f0f'], edge: '#4a3838', deco: 'temple', accent: '#ff5252' },
     camp:   { sky: ['#0f0805', '#3a1a0d'], far: '#22120a', mid: '#2e180c', ground: ['#2c2016', '#140e09'], edge: '#4a3826', deco: 'camp', accent: '#ff9100' },
     ice:    { sky: ['#06101c', '#1d3550'], far: '#1a3048', mid: '#26445f', ground: ['#9fb9cc', '#4d6577'], edge: '#e3f2ff', deco: 'ice', accent: '#80d8ff' },
-    hive:   { sky: ['#0d0804', '#2c1a0b'], far: '#1e1208', mid: '#2a190b', ground: ['#2f2111', '#150e07'], edge: '#4d3518', deco: 'hive', accent: '#ffb300' }
+    hive:   { sky: ['#0d0804', '#2c1a0b'], far: '#1e1208', mid: '#2a190b', ground: ['#2f2111', '#150e07'], edge: '#4d3518', deco: 'hive', accent: '#ffb300' },
+    castle: { sky: ['#0a0610', '#2b0d1e'], far: '#1a0a17', mid: '#26101f', ground: ['#2b1f26', '#120b10'], edge: '#4a3140', deco: 'castle', accent: '#ff3d71' },
+    lair:   { sky: ['#03101a', '#0b2d3a'], far: '#082028', mid: '#0c2c33', ground: ['#16302f', '#0a1716'], edge: '#2a5552', deco: 'cave', accent: '#40c4ff' },
+    cartenon: { sky: ['#0a0705', '#241a10'], far: '#1c140c', mid: '#2a1e12', ground: ['#3a3024', '#1a140e'], edge: '#5c4c38', deco: 'temple', accent: '#ff1744' },
+    desert: { sky: ['#1c0904', '#6a2a0c'], far: '#3e1a0a', mid: '#5a2c12', ground: ['#7a4a26', '#33200f'], edge: '#9a6a3a', deco: 'desert', accent: '#ff9100' }
   };
 
   /* ---------- Puertas (niveles) ----------
@@ -223,7 +412,9 @@ ES.data = (function () {
      pool: [[enemigo, peso]] · mult: multiplica vida y daño de los normales
      reward: oro al despejarla (la mitad al repetirla)
      unlock: lo que concede al despejarla por primera vez
-     extract: sombra que se puede extraer del jefe */
+     extract: sombra que se puede extraer del jefe
+     special + req: Puerta especial fuera de la numeración, que se abre al despejar la Puerta req
+     Los cazadores aliados se desbloquean con la Puerta que dice HUNTERS[id].gate. */
   const LEVELS = [
     { id: 1, rank: 'E', name: 'Cueva de los goblins', theme: 'cave', waves: 3, budget: 8, growth: 1.4, mult: 1,
       pool: [['goblin', 5], ['goblin_arq', 1]], boss: 'jefe_goblin', reward: 60, unlock: { unit: 'arquero' },
@@ -231,6 +422,9 @@ ES.data = (function () {
     { id: 2, rank: 'E', name: 'Guarida de lobos', theme: 'forest', waves: 4, budget: 10, growth: 1.35, mult: 1.05,
       pool: [['goblin', 4], ['goblin_arq', 2], ['lobo', 3]], boss: 'lobo_alfa', reward: 80, unlock: { unit: 'lancero' },
       desc: 'Lobos de colmillo de acero. Rápidos: no dejes que lleguen a la Barrera.' },
+    { id: 12, special: true, req: 2, rank: 'D', name: 'Guarida de Kasaka', theme: 'lair', waves: 4, budget: 11, growth: 1.32, mult: 1.08,
+      pool: [['serpiente', 4], ['goblin', 2], ['goblin_arq', 1]], boss: 'kasaka', reward: 110, unlock: { weapon: 'kasaka' },
+      desc: 'Una Puerta especial bajo agua estancada. La serpiente Kasaka guarda un colmillo venenoso: si la vences, será tu nueva daga.' },
     { id: 3, rank: 'D', name: 'Templo de la prueba', theme: 'temple', waves: 4, budget: 13, growth: 1.3, mult: 1.1,
       pool: [['caballero', 2], ['goblin', 2], ['goblin_arq', 2]], boss: 'comandante', reward: 120,
       unlock: { skill: 'levantate', cls: 'Nigromante' }, extract: 'igris',
@@ -244,6 +438,9 @@ ES.data = (function () {
     { id: 6, rank: 'C', name: 'Campamento de guerra', theme: 'camp', waves: 5, budget: 23, growth: 1.25, mult: 1.35,
       pool: [['orco', 3], ['orco_chaman', 1], ['hobgoblin', 2]], boss: 'gran_chaman', reward: 250, extract: 'tusk',
       desc: 'Chamanes con fuego desde atrás. Busca la forma de llegar hasta ellos.' },
+    { id: 11, special: true, req: 6, rank: 'B', name: 'Castillo del Demonio', theme: 'castle', waves: 5, budget: 26, growth: 1.22, mult: 1.5,
+      pool: [['demonio', 3], ['brujo', 1.5], ['sabueso', 2]], boss: 'guiverno', reward: 300, extract: 'kaisel',
+      desc: 'Una Puerta especial. Sobre las murallas vuela un guiverno que caza a tus arqueros: solo baja para morder. Protege la retaguardia. Al despejarla se abren los pisos del castillo.' },
     { id: 7, rank: 'B', name: 'Puerta Roja: la tundra', theme: 'ice', red: true, waves: 5, budget: 27, growth: 1.22, mult: 1.5,
       pool: [['elfo_hielo', 2], ['oso_hielo', 1], ['lobo', 3]], boss: 'jefe_elfo', reward: 320, unlock: { skill: 'intercambio' },
       desc: 'Una Puerta Roja: no hay salida hasta acabar con todo. Elfos con arcos de hielo.' },
@@ -253,6 +450,9 @@ ES.data = (function () {
     { id: 9, rank: 'A', name: 'Nido de hormigas', theme: 'hive', waves: 6, budget: 32, growth: 1.2, mult: 1.6,
       pool: [['hormiga', 4], ['orco_chaman', 1]], boss: 'reina_hormiga', reward: 500, unlock: { skill: 'autoridad' },
       desc: 'Miles de hormigas soldado. La reina no deja de poner huevos.' },
+    { id: 13, special: true, req: 9, rank: 'S', name: 'Templo de Cartenon', theme: 'cartenon', waves: 5, budget: 30, growth: 1.2, mult: 1.6,
+      pool: [['estatua', 2], ['caballero', 2], ['goblin_arq', 1]], boss: 'estatua_dios', reward: 700,
+      desc: 'Una Puerta especial que se cierra a tu espalda. La Estatua del Dios no se mueve, pero dispara rayos por los ojos: aparta a Jinwoo de los círculos rojos.' },
     { id: 10, rank: 'S', name: 'La isla del Rey', theme: 'hive', waves: 7, budget: 40, growth: 1.18, mult: 1.75,
       pool: [['hormiga', 5]], boss: 'rey_hormiga', reward: 800, extract: 'beru', unlock: { cls: 'Monarca de las Sombras' },
       desc: 'Rango S. El Rey de las hormigas ha nacido. Ningún cazador ha vuelto de aquí.' }
@@ -272,7 +472,8 @@ ES.data = (function () {
   /* ---------- Cazador ---------- */
   const HERO = {
     name: 'Jinwoo',
-    art: { body: 'human', skin: '#e6c29e', cloth: '#11131f', weapon: 'daggers', helm: 'hair', coat: true, eye: '#5ad1ff', height: 1.05, bulk: 1 },
+    // Dibujo propio en render.js (drawJinwoo): pelo en punta, abrigo largo, dos dagas, ojo con estela.
+    art: { body: 'jinwoo', skin: '#f2dcc8', cloth: '#181c2c', eye: '#4fc8ff', height: 1.15 },
     pointsPerLevel: 3,
     statNames: {
       str: ['Fuerza', 'Daño de tus ataques'],
@@ -284,17 +485,37 @@ ES.data = (function () {
     statOrder: ['str', 'agi', 'vit', 'int', 'per']
   };
 
+  /* ---------- Aspecto de Jinwoo según su clase ----------
+     e: rango E (chaqueta, sin aura) · nigro: Nigromante (abrigo y estela azul)
+     monarca: Monarca de las Sombras (abrigo con armadura, ojos morados, aura grande) */
+  const LOOKS = {
+    e: { cloth: '#3a4357', eye: '#a9b8d0' },
+    nigro: { cloth: '#181c2c', eye: '#4fc8ff' },
+    monarca: { cloth: '#120f1f', eye: '#c27bff' }
+  };
+  function heroLook(cls) { return cls === 'Monarca de las Sombras' ? 'monarca' : cls ? 'nigro' : 'e'; }
+  const heroArtCache = {};
+  /** Dibujo de Jinwoo con su aspecto actual (clase) y el filo de su arma. Siempre el mismo objeto por combinación. */
+  function heroArt(hero, weaponId) {
+    const look = heroLook(hero && hero.cls);
+    const w = WEAPONS[weaponId] ? weaponId : 'daga';
+    const key = look + '|' + w;
+    if (!heroArtCache[key]) heroArtCache[key] = Object.assign({}, HERO.art, LOOKS[look], { look: look, edge: WEAPONS[w].edge, blade: w });
+    return heroArtCache[key];
+  }
+
   /** XP para pasar del nivel lv al siguiente. */
   function xpNeed(lv) { return Math.round(40 * Math.pow(lv, 1.45) + 20); }
 
-  /** Estadísticas derivadas del cazador a partir de su nivel y sus puntos. */
-  function heroStats(h) {
+  /** Estadísticas derivadas del cazador a partir de su nivel, sus puntos y su arma. */
+  function heroStats(h, weaponId) {
     const s = h.stats, lv = h.level;
     const over = function (k) { return Math.max(0, s[k] - 10); };
+    const wm = (WEAPONS[weaponId] || WEAPONS.daga).dmg;
     return {
       maxHp: Math.round(140 + s.vit * 12 + lv * 8),
       regen: 0.02 + s.vit * 0.001,                 // fracción de vida por segundo fuera de combate
-      dmg: 6 + s.str * 1.1 + lv * 0.6,
+      dmg: (6 + s.str * 1.1 + lv * 0.6) * wm,
       atkInt: 0.7 / (1 + over('agi') * 0.025),
       speed: 100 + s.agi * 2,
       crit: Math.min(0.6, 0.05 + over('per') * 0.01),
@@ -318,30 +539,194 @@ ES.data = (function () {
     return Math.round(u.base * Math.pow(u.mult, lvl - u.from));
   }
 
-  /** Qué Puerta desbloquea cada sombra (para enseñarlo en Sombras). */
-  function unitSource(id) {
+  /* ---------- Pisos del Castillo del Demonio ----------
+     Modo sin fin: se abre al despejar la Puerta especial 11 y se sube piso a piso.
+     Id de cada piso = FLOOR_BASE + n. Piso 1: Cerbero; cada 10: Vulcan o Baran;
+     cada 5: el guiverno o Cerbero, más fuertes cuanto más alto. */
+  const FLOOR_BASE = 1000, CASTLE_GATE = 11;
+  const floorCache = {};
+  function castleFloor(n) {
+    if (floorCache[n]) return floorCache[n];
+    let boss = null, bm = 1, bonus = 0;
+    if (n === 1) boss = 'cerbero';
+    else if (n % 10 === 0) { boss = (n / 10) % 2 ? 'vulcan' : 'baran'; bm = 1 + Math.max(0, n - 20) / 20; bonus = boss === 'vulcan' ? 300 : 500; }
+    else if (n % 5 === 0) { boss = (n / 5) % 4 === 1 ? 'guiverno' : 'cerbero'; bm = 1 + n / 25; }
+    const pool = [['demonio', 3], ['brujo', 1.5], ['sabueso', 2]];
+    if (n >= 4) pool.push(['demonio_noble', n >= 16 ? 0.9 : 0.5]);
+    const desc = n === 1 ? 'La entrada del castillo. Cerbero no deja pasar a nadie.'
+      : boss === 'vulcan' ? 'El salón de Vulcan: puños de magma y lluvia de fuego. Aparta a Jinwoo de los círculos naranjas.'
+      : boss === 'baran' ? 'El trono del Rey Demonio. Baran lanza rayos sobre Jinwoo: muévete en cuanto veas los círculos azules.' + (n === 20 ? ' Si lo vences, sus dagas serán tuyas.' : '')
+      : boss ? 'Un piso con guardián. Cuanto más subes, más fuertes son.'
+      : 'Demonios en cada pasillo. Cuanto más subes, más fuertes son.';
+    const L = {
+      id: FLOOR_BASE + n, floor: n, special: true, rank: n < 5 ? 'B' : n < 10 ? 'A' : 'S', name: 'Castillo del Demonio', theme: 'castle',
+      // Los pisos con guardián no llevan oleada extra: el jefe ya es la prueba
+      waves: 3, budget: (22 + n * 1.6) * (boss ? 0.85 : 1), growth: 1.2, mult: 1.4 + n * 0.045, bossMult: bm,
+      pool: pool, boss: boss, reward: Math.round(60 + n * 15) + bonus, desc: desc,
+      unlock: n === 20 ? { weapon: 'baran' } : null
+    };
+    floorCache[n] = L;
+    return L;
+  }
+
+  /* ---------- Misión diaria del Sistema ----------
+     Tres tareas al día, elegidas con el día como semilla. La primera siempre es
+     abatir enemigos (las «flexiones» del Sistema). P = Puertas normales
+     despejadas (0–10): las cifras suben con el progreso. need: lo que hace falta
+     para que la tarea pueda salir. Se abre al despejar la Puerta 1. */
+  const DAILY_TITLE = 'Prepárate para ser más fuerte';
+  const DAILY_TASKS = {
+    kills:   { label: 'Abate enemigos', goal: function (P) { return 60 + P * 10; } },
+    summons: { label: 'Invoca sombras', goal: function (P) { return 25 + P * 3; } },
+    skills:  { label: 'Usa tus habilidades', goal: function (P) { return 8 + P; } },
+    wins:    { label: 'Despeja Puertas o pisos', goal: function () { return 2; } },
+    stars:   { label: 'Gana una batalla con 3 estrellas', goal: function () { return 1; } },
+    boss:    { label: 'Vence a jefes', goal: function (P) { return P >= 6 ? 2 : 1; } },
+    raised:  { label: 'Alza sombras con ¡Levántate!', goal: function (P) { return 5 + P; }, need: 'levantate' },
+    ally:    { label: 'Llama a tu cazador aliado', goal: function () { return 3; }, need: 'hunter' },
+    floor:   { label: 'Supera pisos del castillo', goal: function () { return 1; }, need: 'floors' }
+  };
+  const DAILY_ORDER = ['kills', 'summons', 'skills', 'wins', 'stars', 'boss', 'raised', 'ally', 'floor'];
+  /** Recompensa de la misión completa (más una caja aleatoria que decide store.js). */
+  function dailyReward(P) { return { gold: 80 + P * 30, points: 3 }; }
+
+  /* Zona de penalización: si un día no completas la misión, al siguiente
+     aparece esta batalla de supervivencia (opcional, con premio si aguantas).
+     id = PENALTY_BASE + 1 + P, para que su dificultad vaya con tu progreso. */
+  const PENALTY_BASE = 900;
+  const penaltyCache = {};
+  function penaltyZone(P) {
+    P = Math.max(0, Math.min(10, P | 0));
+    if (penaltyCache[P]) return penaltyCache[P];
+    const L = {
+      id: PENALTY_BASE + 1 + P, penalty: true, special: true, rank: P < 3 ? 'D' : P < 6 ? 'C' : P < 9 ? 'B' : 'A',
+      name: 'Zona de penalización', theme: 'desert', survive: 120, waves: 1, budget: 0, growth: 1,
+      // Equilibrado 0.1.5 con el bot: ~3 de cada 4 intentos aguantan, casi siempre por los pelos
+      mult: 0.65 + P * 0.12, pool: [['ciempies', 1]], elite: 'ciempies_gigante', boss: null,
+      // ritmo: un grupo cada `every` s (baja 1 s cada `ramp` s hasta `min`), +1 ciempiés
+      // por grupo cada `group` s; gigante a los `eliteFirst` s y luego cada `eliteEvery` (hasta `eliteMin`)
+      spawn: { every: 3.5, min: 1.3, ramp: 55, group: 45, eliteFirst: 18, eliteEvery: 22, eliteMin: 10, cap: 26 },
+      reward: 100 + P * 25, points: 1,
+      desc: 'Castigo por no completar ayer la misión diaria: el Sistema te ha enviado a un desierto lleno de ciempiés. Aguanta 2 minutos sin que caigan Jinwoo ni la Barrera.'
+    };
+    penaltyCache[P] = L;
+    return L;
+  }
+
+  function level(id) {
+    if (id > FLOOR_BASE) return castleFloor(id - FLOOR_BASE);
+    if (id > PENALTY_BASE && id <= PENALTY_BASE + 11) return penaltyZone(id - PENALTY_BASE - 1);
+    return LEVELS.find(function (l) { return l.id === id; });
+  }
+  /** "Puerta 3", "Puerta especial", "Piso 7" o "Penalización". */
+  function gateLabel(L) { return L.penalty ? 'Penalización' : L.floor ? 'Piso ' + L.floor : L.special ? 'Puerta especial' : 'Puerta ' + L.id; }
+  /** Puerta que hay que despejar antes (0 = ninguna). */
+  function gateReq(L) { return L.req || L.id - 1; }
+  /** Puertas que se abren al despejar la Puerta id. */
+  function gatesOpenedBy(id) { return LEVELS.filter(function (l) { return gateReq(l) === id; }); }
+
+  /** Cómo se consigue cada sombra (para enseñarlo en Sombras). `hunt`: bajas guardadas por tipo. */
+  function unitSource(id, hunt) {
     if (id === 'soldado') return 'Disponible desde el inicio';
+    const hu = UNITS[id].hunt;
+    if (hu) {
+      const have = Math.min(hu.n, (hunt && hunt[hu.foe]) || 0);
+      return 'Abate ' + hu.n + ' ' + hu.label + ' (' + have + '/' + hu.n + ')';
+    }
     for (let i = 0; i < LEVELS.length; i++) {
       const L = LEVELS[i];
-      if (L.extract === id) return 'Extráela del jefe de la Puerta ' + L.id;
-      if (L.unlock && L.unlock.unit === id) return 'Despeja la Puerta ' + L.id;
+      if (L.extract === id) return L.special ? 'Extráela del jefe del ' + L.name : 'Extráela del jefe de la Puerta ' + L.id;
+      if (L.unlock && L.unlock.unit === id) return 'Despeja la ' + gateLabel(L);
     }
     return '';
   }
   function skillSource(id) {
     if (id === 'dagas' || id === 'embestida') return 'Disponible desde el inicio';
     for (let i = 0; i < LEVELS.length; i++) {
-      if (LEVELS[i].unlock && LEVELS[i].unlock.skill === id) return 'Despeja la Puerta ' + LEVELS[i].id;
+      if (LEVELS[i].unlock && LEVELS[i].unlock.skill === id) return 'Despeja la ' + gateLabel(LEVELS[i]);
     }
     return '';
   }
 
+  function hunterSource(id) { return 'Despeja la Puerta ' + HUNTERS[id].gate; }
+
+  /* ---------- Novedades (apartado del título) ----------
+     La más nueva arriba. Al subir de versión, añade aquí su entrada: la primera
+     debe coincidir con VERSION de utils.js (si no, la consola avisa). */
+  const CHANGELOG = [
+    {
+      v: '0.1.5', date: '2026-12-11', title: 'Misión diaria y Zona de penalización',
+      items: [
+        'Misión diaria del Sistema («Prepárate para ser más fuerte»): 3 tareas cada día, como abatir enemigos, invocar sombras, despejar Puertas o subir pisos. Se abre al despejar la Puerta 1.',
+        'Todas las batallas cuentan, también si pierdes o abandonas. El Sistema avisa en pleno combate cuando completas una tarea.',
+        'Al completarla recibes oro, 3 puntos de estado y una caja aleatoria (más oro, experiencia o un punto extra).',
+        'Si un día no la completas, al siguiente aparece la Zona de penalización: un desierto donde hay que aguantar 2 minutos contra ciempiés, con un ciempiés gigante cada poco. Si aguantas, premio de oro y un punto de estado; si caes, no pierdes nada.',
+        'Botón «Misión diaria» en la pantalla de inicio con el progreso (1/3) o «!» si tienes pendiente la penalización.',
+        'Para probarla sin esperar a mañana: Ajustes → Modo pruebas → «Abrir la Zona de penalización» (sortea de nuevo la misión de hoy).'
+      ]
+    },
+    {
+      v: '0.1.4', date: '2026-12-11', title: 'Novedades en el juego',
+      items: [
+        'Nuevo apartado «Novedades» en la pantalla de inicio, con lo que trae cada versión.',
+        'Cuando se instala una versión que aún no has mirado, el botón muestra «NUEVO».'
+      ]
+    },
+    {
+      v: '0.1.3', date: '2026-12-11', title: 'Cazadores, jefes y el castillo por pisos',
+      items: [
+        'Cazadores aliados: se elige uno en la preparación y se llama con el botón dorado (tecla R). Aparecen unos segundos y no se les puede atacar.',
+        'Lee Joo-Hee cura, Yoo Jinho protege la Barrera y duplica el oro, Baek Yoonho carga como tigre blanco, Choi Jong-In lanza lluvia de fuego y Cha Hae-In barre con la espada.',
+        'Jefes con nombre: Igris (Puerta 3), Kargalgan (Puerta 6) y Baruka (Puerta 7).',
+        'Puerta especial «Guarida de Kasaka» (tras la 2): serpientes venenosas que ralentizan. Kasaka suelta su colmillo.',
+        'Puerta especial «Templo de Cartenon» (tras la 9): la Estatua del Dios no se mueve y dispara rayos por los ojos.',
+        'Pisos del Castillo del Demonio: modo sin fin con récord. Cerbero guarda la entrada, Vulcan el piso 10 y Baran el piso 20.',
+        'Ataques con aviso: un círculo en el suelo marca dónde caerá el golpe un segundo después. Aparta a Jinwoo a tiempo.',
+        'Armas para Jinwoo: el Colmillo de Kasaka (veneno) y las Dagas del Rey Demonio (rayos). Se cambian en la Ventana de estado.',
+        'El aspecto de Jinwoo cambia con su clase: Rango E (chaqueta, sin aura), Nigromante (abrigo y estela azul) y Monarca de las Sombras (armadura, ojos morados y aura grande).'
+      ]
+    },
+    {
+      v: '0.1.2', date: '2026-12-11', title: 'Kaisel y sombras nuevas',
+      items: [
+        'Kaisel, el dragón de sombra: la primera sombra que vuela y caza a los que atacan a distancia.',
+        'Puerta especial «Castillo del Demonio» (tras la 6), con un guiverno volador como jefe. Al vencerlo se extrae a Kaisel.',
+        'Sombras comunes que se consiguen abatiendo enemigos: Caballero de sombra (10 caballeros), Mago de sombra (8 chamanes), Arquero gélido (15 elfos) y Hormiga de sombra (30 hormigas). El Sistema avisa en plena batalla.',
+        'Voladores: solo los alcanzan los ataques a distancia, Jinwoo, los jefes y otros voladores.'
+      ]
+    },
+    {
+      v: '0.1.1', date: '2026-12-11', title: 'Jinwoo con dibujo propio',
+      items: [
+        'Jinwoo deja de usar el muñeco común: pelo negro con flequillo, abrigo largo que ondea al correr y un ojo azul que deja estela.',
+        'Dos dagas de filo azul, arco de luz al atacar y tres siluetas moradas en la Embestida.',
+        'Humo de sombra a los pies y un contorno de color para que se vea en los fondos oscuros.'
+      ]
+    },
+    {
+      v: '0.1.0', date: '2026-12-10', title: 'Primera alpha',
+      items: [
+        'Campaña de 10 Puertas de rango E a S, con Puertas Rojas y jefes.',
+        'Ejército de sombras: Soldado, Arquero y Lancero, y las sombras únicas Igris, Iron, Tusk, Tank y Beru por extracción.',
+        'Jinwoo sube de nivel, reparte puntos en la Ventana de estado y cambia de clase (Nigromante y Monarca de las Sombras).',
+        'Seis habilidades, de las que se llevan dos, y cuatro mejoras de la Barrera.',
+        'Se instala como app, funciona sin conexión y permite guardar y cargar copias de la partida.',
+        'Modo pruebas en Ajustes para saltar combates y desbloquearlo todo.'
+      ]
+    }
+  ];
+
   return {
     UNITS: UNITS, UNIT_ORDER: UNIT_ORDER, ENEMIES: E, SKILLS: SKILLS, SKILL_ORDER: SKILL_ORDER,
+    HUNTERS: HUNTERS, HUNTER_ORDER: HUNTER_ORDER, WEAPONS: WEAPONS, WEAPON_ORDER: WEAPON_ORDER,
     THEMES: THEMES, LEVELS: LEVELS, RANK_COLOR: RANK_COLOR, UPGRADES: UPGRADES, UPGRADE_ORDER: UPGRADE_ORDER,
-    HERO: HERO, xpNeed: xpNeed, heroStats: heroStats, hunterRank: hunterRank,
+    HERO: HERO, xpNeed: xpNeed, heroStats: heroStats, hunterRank: hunterRank, heroLook: heroLook, heroArt: heroArt,
     unitMult: unitMult, unitUpgradeCost: unitUpgradeCost, upgradeCost: upgradeCost,
-    unitSource: unitSource, skillSource: skillSource,
+    unitSource: unitSource, skillSource: skillSource, hunterSource: hunterSource,
+    level: level, gateLabel: gateLabel, gateReq: gateReq, gatesOpenedBy: gatesOpenedBy,
+    castleFloor: castleFloor, FLOOR_BASE: FLOOR_BASE, CASTLE_GATE: CASTLE_GATE, CHANGELOG: CHANGELOG,
+    DAILY_TITLE: DAILY_TITLE, DAILY_TASKS: DAILY_TASKS, DAILY_ORDER: DAILY_ORDER, dailyReward: dailyReward,
+    penaltyZone: penaltyZone, PENALTY_BASE: PENALTY_BASE,
     DECK_SIZE: 5, SKILL_SLOTS: 2
   };
 })();
