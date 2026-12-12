@@ -12,7 +12,7 @@ ES.ui = (function () {
   const IDS = [
     'scr-title', 'scr-map', 'scr-prep', 'scr-hero', 'scr-army', 'scr-settings', 'scr-news', 'scr-battle',
     'gateList', 'prepBody', 'prepGo', 'heroBody', 'armyBody', 'settingsBody', 'titleVersion', 'pointsBadge', 'installBtn',
-    'newsBody', 'newsBadge', 'scr-daily', 'dailyBody', 'dailyBtn', 'dailyBadge',
+    'newsBody', 'newsBadge', 'scr-daily', 'dailyBody', 'dailyBtn', 'dailyBadge', 'scr-shop', 'shopBody', 'itemBar', 'btnAuto',
     'cv', 'minimap', 'hudHp', 'hudLevel', 'hudBase', 'hudWave', 'hudBoss', 'hudBossName', 'hudBossHp',
     'hudGold', 'hudMana', 'hudPop', 'unitBar', 'skillBar', 'btnLeft', 'btnRight', 'btnPause', 'btnSpeed',
     'banner', 'modal', 'modalBox', 'sysmsgs', 'toast'
@@ -436,12 +436,17 @@ ES.ui = (function () {
       body.appendChild(huGrid);
     }
 
+    // Lo que lleva Jinwoo: arma y pociones (se cambian en la Ventana de estado y la Tienda)
+    const pot = s.shop.potions;
+    body.appendChild(el('p', { class: 'sec-note', text: 'Arma: ' + D.WEAPONS[s.weapon].name + ' · Pociones: ' + pot.vida + ' de vida y ' + pot.mana +
+      ' de maná (como mucho 3 de cada una por batalla). Se compran en la Tienda del Sistema.' }));
+
     $.prepGo.onclick = function () { onGo(levelId); };
   }
 
   /** Ventana de estado del cazador. */
-  function renderHero(onPoint, onWeapon) {
-    const s = S.get(), h = s.hero, hs = D.heroStats(h, s.weapon);
+  function renderHero(onPoint, onWeapon, onTitle) {
+    const s = S.get(), h = s.hero, hs = S.heroStats();
     const body = $.heroBody;
     body.textContent = '';
     const need = D.xpNeed(h.level);
@@ -455,7 +460,9 @@ ES.ui = (function () {
     const rows = el('div', { class: 'status__rows' }, [
       kv('NIVEL', String(h.level)),
       kv('CLASE', h.cls || 'Ninguna'),
+      kv('TÍTULO', s.titles.on ? D.TITLES[s.titles.on].name : 'Ninguno'),
       kv('VIDA', String(hs.maxHp)),
+      kv('DEFENSA', '−' + Math.round(hs.armor * 100) + ' % de daño'),
       kv('DAÑO', hs.dmg.toFixed(1)),
       kv('CRÍTICO', Math.round(hs.crit * 100) + ' %'),
       kv('RECARGAS', (Math.round((1 - hs.cdMult) * 100) > 0 ? '−' : '') + Math.round((1 - hs.cdMult) * 100) + ' %')
@@ -509,7 +516,7 @@ ES.ui = (function () {
         class: 'skillrow skillrow--weapon' + (has ? '' : ' is-locked') + (on ? ' is-on' : ''), type: 'button', disabled: !has,
         'aria-pressed': on ? 'true' : 'false', onclick: function () { if (has && !on) onWeapon(id); }
       }, [
-        el('span', { class: 'skillicon', style: '--edge:' + w.edge }, U.icon(has ? 'daggers' : 'lock', 20)),
+        el('span', { class: 'skillicon', style: '--edge:' + w.edge }, U.icon(has ? w.icon || (w.blades === 2 ? 'daggers' : 'slashes') : 'lock', 20)),
         el('div', {}, [
           el('div', { class: 'skillrow__name', text: w.name + (on ? ' · equipada' : '') }),
           el('div', { class: 'skillrow__desc', text: has ? w.desc : w.src })
@@ -517,6 +524,43 @@ ES.ui = (function () {
       ]));
     });
     body.appendChild(el('div', { class: 'win' }, [el('h3', { class: 'win__title', text: 'ARMA' }), weapons]));
+
+    // Equipo puesto (se compra y se cambia en la Tienda del Sistema)
+    const gear = el('div', { class: 'skilllist' });
+    D.EQUIP_SLOTS.forEach(function (sl) {
+      const it = D.GEAR[s.shop.equip[sl]];
+      gear.appendChild(el('div', { class: 'skillrow' + (it ? '' : ' is-locked') }, [
+        el('span', { class: 'skillicon' }, U.icon(D.SLOT_ICONS[sl], 20)),
+        el('div', {}, [
+          el('div', { class: 'skillrow__name', text: D.SLOT_NAMES[sl] + ': ' + (it ? it.name : 'nada') }),
+          el('div', { class: 'skillrow__desc', text: it ? it.desc : 'Cómpralo en la Tienda del Sistema.' })
+        ])
+      ]));
+    });
+    body.appendChild(el('div', { class: 'win' }, [el('h3', { class: 'win__title', text: 'EQUIPO' }), gear]));
+
+    // Títulos: cada logro da uno; se lleva puesto uno y da su ventaja
+    const tl = el('div', { class: 'titlelist' });
+    D.TITLE_ORDER.forEach(function (id) {
+      const T = D.TITLES[id], got = !!s.titles.got[id], on = s.titles.on === id;
+      const n = Math.min(T.goal, T.stat(s));
+      tl.appendChild(el('div', { class: 'titlerow' + (got ? '' : ' is-locked') + (on ? ' is-on' : '') }, [
+        el('span', { class: 'skillicon' }, U.icon(got ? 'medal' : 'lock', 20)),
+        el('div', { class: 'titlerow__body' }, [
+          el('div', { class: 'titlerow__name', text: got ? T.name : '???' }),
+          el('div', { class: 'titlerow__perk', text: T.perk }),
+          el('div', { class: 'titlerow__how', text: T.how + (T.goal > 1 ? ' [' + U.fmt(n) + '/' + U.fmt(T.goal) + ']' : got ? ' · conseguido' : '') }),
+          got ? null : el('div', { class: 'titlerow__bar' }, [el('i', { style: 'width:' + Math.round(n / T.goal * 100) + '%' })])
+        ]),
+        got ? el('button', { class: 'btn btn--small' + (on ? ' is-on' : ''), type: 'button', onclick: function () { onTitle(id); } },
+          [el('span', { text: on ? 'Puesto' : 'Ponérselo' })]) : null
+      ]));
+    });
+    body.appendChild(el('div', { class: 'win' }, [
+      el('h3', { class: 'win__title', text: 'TÍTULOS' }),
+      el('p', { class: 'win__text', text: 'Cada logro te da un título. Llevas puesto uno y te da su ventaja. Toca «Puesto» para quitártelo.' }),
+      tl
+    ]));
 
     const st = s.stats;
     body.appendChild(el('div', { class: 'win' }, [
@@ -603,6 +647,82 @@ ES.ui = (function () {
     body.appendChild(ups);
   }
 
+  /**
+   * Tienda del Sistema: pociones, armas a la venta y equipo.
+   * `A`: buyPotion, buyWeapon, equipWeapon, buyGear, toggleGear (las pone app.js).
+   */
+  function renderShop(A) {
+    const s = S.get();
+    const body = $.shopBody;
+    body.textContent = '';
+    body.appendChild(el('div', { class: 'win win--sys shop__intro' }, [
+      el('p', { class: 'sys-tag', text: 'SISTEMA' }),
+      el('p', { class: 'win__text', text: 'Bienvenido a la Tienda. Las pociones se gastan en batalla con los botones de arriba a la izquierda (como mucho 3 de cada una por batalla). Las armas y el equipo se compran una vez y te dan su ventaja mientras los lleves puestos.' })
+    ]));
+    const reqText = function (req) { const L = D.level(req); return 'Sale a la venta al despejar la ' + D.gateLabel(L) + ' (' + L.name + ')'; };
+    const buyBtn = function (price, why, onBuy) {
+      return el('button', {
+        class: 'btn btn--small' + (why === '' ? ' btn--primary' : ''), type: 'button', disabled: why === 'max',
+        onclick: onBuy
+      }, [el('span', { text: why === 'max' ? 'Lleno' : 'Comprar · ' + U.fmt(price) })]);
+    };
+    const card = function (iconName, color, name, desc, meta, action, locked) {
+      return el('div', { class: 'win shopcard' + (locked ? ' is-locked' : '') }, [
+        el('span', { class: 'shopcard__icon', style: color ? '--c:' + color : null }, U.icon(locked ? 'lock' : iconName, 24)),
+        el('div', { class: 'shopcard__body' }, [
+          el('div', { class: 'unitcard__name', text: name }),
+          el('div', { class: 'unitcard__desc', text: desc }),
+          meta ? el('div', { class: 'shopcard__meta', text: meta }) : null
+        ]),
+        action || null
+      ]);
+    };
+
+    // Pociones
+    const pots = el('div', { class: 'shop__grid' });
+    D.POTION_ORDER.forEach(function (id) {
+      const P = D.POTIONS[id], have = s.shop.potions[id];
+      pots.appendChild(card('flask', P.color, P.name, P.desc, 'Tienes ' + have + '/' + P.max + ' · tecla ' + P.key,
+        buyBtn(P.price, S.canBuy('potion', id), function () { A.buyPotion(id); })));
+    });
+    body.appendChild(el('h4', { class: 'sec', text: 'Pociones' }));
+    body.appendChild(pots);
+
+    // Armas a la venta
+    const arms = el('div', { class: 'shop__grid' });
+    D.WEAPON_ORDER.forEach(function (id) {
+      const w = D.WEAPONS[id];
+      if (!w.price) return;
+      const why = S.canBuy('weapon', id), own = !!s.shop.own[id], on = s.weapon === id;
+      let action;
+      if (own) {
+        action = el('button', { class: 'btn btn--small' + (on ? ' is-on' : ''), type: 'button', disabled: on, onclick: function () { A.equipWeapon(id); } },
+          [el('span', { text: on ? 'Equipada' : 'Equipar' })]);
+      } else if (why !== 'req') action = buyBtn(w.price, why, function () { A.buyWeapon(id); });
+      arms.appendChild(card(w.icon || 'slashes', w.edge, w.name, w.desc, why === 'req' ? reqText(w.req) : own ? 'Comprada' : 'Arma de una mano', action, why === 'req'));
+    });
+    body.appendChild(el('h4', { class: 'sec', text: 'Armas' }));
+    body.appendChild(arms);
+
+    // Equipo por huecos
+    D.EQUIP_SLOTS.forEach(function (sl) {
+      const grid = el('div', { class: 'shop__grid' });
+      D.GEAR_ORDER.forEach(function (id) {
+        const it = D.GEAR[id];
+        if (it.slot !== sl) return;
+        const why = S.canBuy('gear', id), own = !!s.shop.own[id], on = s.shop.equip[sl] === id;
+        let action;
+        if (own) {
+          action = el('button', { class: 'btn btn--small' + (on ? ' is-on' : ''), type: 'button', onclick: function () { A.toggleGear(id); } },
+            [el('span', { text: on ? 'Quitar' : 'Ponérsela' })]);
+        } else if (why !== 'req') action = buyBtn(it.price, why, function () { A.buyGear(id); });
+        grid.appendChild(card(D.SLOT_ICONS[sl], '', it.name, it.desc, why === 'req' ? reqText(it.req) : on ? 'Puesta' : own ? 'Comprada' : '', action, why === 'req'));
+      });
+      body.appendChild(el('h4', { class: 'sec', text: 'Equipo · ' + D.SLOT_NAMES[sl] }));
+      body.appendChild(grid);
+    });
+  }
+
   /** Ajustes. `A` son las acciones que pone app.js. */
   function renderSettings(A) {
     const s = S.get(), se = s.settings;
@@ -614,9 +734,15 @@ ES.ui = (function () {
         el('input', { type: 'checkbox', checked: !!se[key], onchange: function (ev) { A.setSetting(key, ev.target.checked); } })
       ]);
     }
+    const vol = el('input', {
+      type: 'range', min: '0', max: '100', step: '5', value: String(Math.round(se.musicVol * 100)), 'aria-label': 'Volumen de la música',
+      oninput: function (ev) { A.setSetting('musicVol', Number(ev.target.value) / 100); }
+    });
     body.appendChild(el('div', { class: 'win' }, [
       el('h3', { class: 'win__title', text: 'JUEGO' }),
-      toggle('sound', 'Sonido'),
+      toggle('sound', 'Efectos de sonido'),
+      toggle('music', 'Música', 'Generada por el juego: una para los menús y otra para cada tipo de Puerta'),
+      el('label', { class: 'range' }, [el('span', { class: 'toggle__label', text: 'Volumen de la música' }), vol]),
       toggle('vibrate', 'Vibración', 'Al recibir golpes en la Barrera o en el cazador'),
       toggle('numbers', 'Números de daño'),
       toggle('fullscreen', 'Pantalla completa al jugar', 'Solo en móvil')
@@ -665,8 +791,23 @@ ES.ui = (function () {
 
   let hud = null;
 
-  function buildHud(B, onSummon, onCast, onAlly) {
-    hud = { units: {}, skills: {}, last: {}, ally: null };
+  function buildHud(B, onSummon, onCast, onAlly, onPotion) {
+    hud = { units: {}, skills: {}, last: {}, ally: null, pots: {} };
+    // Pociones (solo las que llevas): arriba a la izquierda, bajo las barras
+    $.itemBar.textContent = '';
+    D.POTION_ORDER.forEach(function (id) {
+      const p = B.pots[id], P = D.POTIONS[id];
+      if (!p || !p.had) return;
+      const n = el('span', { class: 'item__n' });
+      const b = el('button', { class: 'item', type: 'button', style: '--c:' + P.color, 'aria-label': P.name + ' (tecla ' + P.key + ')' },
+        [U.icon('flask', 20), n]);
+      b.addEventListener('pointerdown', function (ev) { ev.preventDefault(); onPotion(id); });
+      b.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
+      $.itemBar.appendChild(b);
+      hud.pots[id] = { b: b, n: n, v: '' };
+    });
+    $.itemBar.hidden = !Object.keys(hud.pots).length;
+    setAutoBtn(B.auto);
     $.unitBar.textContent = '';
     B.deck.forEach(function (id, i) {
       const d = D.UNITS[id];
@@ -768,6 +909,16 @@ ES.ui = (function () {
         s.b.classList.toggle('is-ready', v === 0);
       }
     }
+    for (const id in hud.pots) {
+      const ph = hud.pots[id], p = B.pots[id];
+      const v = p.left + '|' + (p.cd > 0 ? 1 : 0);
+      if (ph.v !== v) {
+        ph.v = v;
+        ph.n.textContent = p.left;
+        ph.b.classList.toggle('is-ready', p.left > 0 && p.cd <= 0);
+        ph.b.classList.toggle('is-empty', p.left <= 0);
+      }
+    }
     const al = hud.ally;
     if (al) {
       const act = !!B.allyEnt;
@@ -786,6 +937,12 @@ ES.ui = (function () {
     void node.offsetWidth;
     node.classList.add('is-denied');
   }
+  /** Botón AUTO (invocación automática) encendido o apagado. */
+  function setAutoBtn(on) {
+    $.btnAuto.classList.toggle('is-on', !!on);
+    $.btnAuto.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+  function potionButton(id) { return hud && hud.pots[id] ? hud.pots[id].b : null; }
   function unitButton(id) { return hud && hud.units[id] ? hud.units[id].b : null; }
   function skillButton(id) { return hud && hud.skills[id] ? hud.skills[id].b : null; }
   function allyButton() { return hud && hud.ally ? hud.ally.b : null; }
@@ -796,8 +953,8 @@ ES.ui = (function () {
     modal: modal, closeModal: closeModal, isModalOpen: isModalOpen, confirmBox: confirmBox, btn: btn, stars: stars,
     portraitCanvas: portraitCanvas,
     renderTitle: renderTitle, renderNews: renderNews, renderDaily: renderDaily, renderMap: renderMap, renderPrep: renderPrep, renderHero: renderHero,
-    renderArmy: renderArmy, renderSettings: renderSettings,
+    renderArmy: renderArmy, renderSettings: renderSettings, renderShop: renderShop,
     buildHud: buildHud, updateHud: updateHud, flashButton: flashButton, unitButton: unitButton, skillButton: skillButton,
-    allyButton: allyButton
+    allyButton: allyButton, potionButton: potionButton, setAutoBtn: setAutoBtn
   };
 })();

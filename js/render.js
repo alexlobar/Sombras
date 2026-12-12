@@ -79,6 +79,10 @@ ES.render = (function () {
     // p: progreso del golpe 0..1 → el brazo sube detrás y baja delante
     return p < 0.3 ? U.lerp(0.3, -2.3, p / 0.3) : U.lerp(-2.3, 1.2, U.easeOut((p - 0.3) / 0.7));
   }
+  /** Puñetazo: cuánto está estirado el brazo (0 = en guardia, 1 = directo del todo). */
+  function punchK(p) {
+    return p < 0.12 ? -0.15 * p / 0.12 : p < 0.38 ? U.easeOut((p - 0.12) / 0.26) : 1 - (p - 0.38) / 0.62;
+  }
 
   function drawHuman(ctx, a, P, pose) {
     const H = 44 * (a.height || 1), b = a.bulk || 1;
@@ -978,11 +982,22 @@ ES.render = (function () {
       }
     }
 
-    // Brazos: en reposo, dagas bajas y listas; al atacar, golpe alterno
+    // Brazos según el arma: puños (guardia y directos), una daga (tajo con la derecha y
+    // directo con la izquierda) o dos dagas (tajos alternos). En reposo, listos.
+    // Los brazos sin daga van doblados en guardia (puños a la altura de la cara)
+    // y se estiran al soltar el directo: bentF / bentB = [brazo, antebrazo].
+    const blades = a.blades == null ? 2 : a.blades;
     let back = -sw * 0.5 * st + 0.1;
     let front = sw * 0.5 * st + 0.25;
-    if (attacking) { if (pose.alt) back = swingAngle(p); else front = swingAngle(p); }
-    else if (!pose.moving) { front = 0.4 + Math.sin(pose.time * 2) * 0.03; back = 0.05; }
+    let bentF = null, bentB = null;
+    const g = Math.sin(pose.time * 2.4) * 0.05 + (pose.moving ? sw * 0.08 : 0);
+    const guard = function (u, f, k) { return [U.lerp(u, 1.52, k), U.lerp(f, 1.58, k)]; };
+    if (blades < 2) bentB = guard(0.25 - g, 2.45, attacking && pose.alt ? punchK(p) : 0);
+    if (!blades) bentF = guard(0.42 + g, 2.7, attacking && !pose.alt ? punchK(p) : 0);
+    if (attacking) {
+      if (pose.alt && blades === 2) back = swingAngle(p);
+      else if (!pose.alt && blades) front = swingAngle(p);
+    } else if (!pose.moving) { front = 0.4 + Math.sin(pose.time * 2) * 0.03; back = 0.05; }
     const armW = H * 0.068, L = H * 0.33;
     const shB = { x: -H * 0.04, y: shY + H * 0.04 }, shF = { x: H * 0.04, y: shY + H * 0.04 };
 
@@ -1003,10 +1018,10 @@ ES.render = (function () {
       ctx.fill();
     }
 
-    // Brazo trasero con daga del revés
-    const hB = jArm(ctx, shB, back, L, C.dark, armW);
-    jDagger(ctx, hB, back, H, C, true, mono, attacking && pose.alt, p);
-    jHand(ctx, hB, armW, C.skin);
+    // Brazo trasero: daga del revés si lleva dos; si no, el puño
+    const hB = bentB ? jArm2(ctx, shB, bentB[0], bentB[1], L, C.dark, armW) : jArm(ctx, shB, back, L, C.dark, armW);
+    if (blades === 2) jDagger(ctx, hB, back, H, C, true, mono, attacking && pose.alt, p);
+    jHand(ctx, hB, armW * (blades === 2 ? 1 : 1.25), C.skin);
 
     // Pierna trasera
     leg(ctx, -1, pose, H, 0.82, st, hipY, C.legB);
@@ -1190,7 +1205,7 @@ ES.render = (function () {
 
     // Brazo delantero con daga (se dibuja el último: queda por delante de todo)
     function jArmFront() {
-      const hF = jArm(ctx, shF, front, L, C.arm, armW);
+      const hF = bentF ? jArm2(ctx, shF, bentF[0], bentF[1], L, C.arm, armW) : jArm(ctx, shF, front, L, C.arm, armW);
       if (MON && !mono) {
         // Hombrera y guantelete de la armadura del Monarca
         ctx.fillStyle = '#1a1528';
@@ -1203,8 +1218,17 @@ ES.render = (function () {
         ctx.fillStyle = '#2a2240';
         ctx.beginPath(); ctx.arc(hF.x, hF.y, armW * 0.6, 0, Math.PI * 2); ctx.fill();
       }
-      jDagger(ctx, hF, front, H, C, false, mono, attacking && !pose.alt, p, shF, L);
-      jHand(ctx, hF, armW, MON && !mono ? '#2a2240' : C.skin);
+      if (blades) jDagger(ctx, hF, front, H, C, false, mono, attacking && !pose.alt, p, shF, L);
+      else if (!mono && attacking && !pose.alt && p > 0.16 && p < 0.42) {
+        // estela corta del directo
+        ctx.strokeStyle = 'rgba(220, 235, 255, 0.45)';
+        ctx.lineWidth = armW * 0.9;
+        ctx.beginPath();
+        ctx.moveTo(hF.x - H * 0.14, hF.y + H * 0.01);
+        ctx.lineTo(hF.x - H * 0.02, hF.y);
+        ctx.stroke();
+      }
+      jHand(ctx, hF, armW * (blades ? 1 : 1.25), MON && !mono ? '#2a2240' : C.skin);
     }
   }
 
@@ -1212,6 +1236,20 @@ ES.render = (function () {
     const ex = sh.x + Math.sin(ang) * len * 0.5 - Math.cos(ang) * w * 0.35;
     const ey = sh.y + Math.cos(ang) * len * 0.5 + Math.sin(ang) * w * 0.35;
     const hx = sh.x + Math.sin(ang) * len, hy = sh.y + Math.cos(ang) * len;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = w;
+    ctx.beginPath();
+    ctx.moveTo(sh.x, sh.y);
+    ctx.lineTo(ex, ey);
+    ctx.lineTo(hx, hy);
+    ctx.stroke();
+    return { x: hx, y: hy };
+  }
+
+  /** Brazo con el codo doblado: a1 = ángulo del brazo, a2 = del antebrazo (0 = hacia abajo, π/2 = hacia delante). */
+  function jArm2(ctx, sh, a1, a2, len, color, w) {
+    const ex = sh.x + Math.sin(a1) * len * 0.5, ey = sh.y + Math.cos(a1) * len * 0.5;
+    const hx = ex + Math.sin(a2) * len * 0.5, hy = ey + Math.cos(a2) * len * 0.5;
     ctx.strokeStyle = color;
     ctx.lineWidth = w;
     ctx.beginPath();
@@ -1940,6 +1978,20 @@ ES.render = (function () {
         const s = f.dir > 0 ? -1.3 : Math.PI - 1.0, e = f.dir > 0 ? 1.0 : Math.PI + 1.3;
         ctx.arc(f.x, f.y, f.r * (0.8 + k * 0.3), s, e);
         ctx.stroke();
+      } else if (f.kind === 'punch') {
+        // impacto de puño: destello, aro que se abre y rayitas hacia fuera
+        const r = f.r * (0.5 + U.easeOut(k) * 0.9);
+        glow(ctx, f.x, f.y, f.r * 1.3, f.color, a * 0.7);
+        ctx.strokeStyle = U.rgba(f.color, a);
+        ctx.lineWidth = 1 + 2 * a;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, r * 0.6, 0, Math.PI * 2);
+        for (let j = 0; j < 6; j++) {
+          const an = j * Math.PI / 3 + 0.3;
+          ctx.moveTo(f.x + Math.cos(an) * r * 0.8, f.y + Math.sin(an) * r * 0.8);
+          ctx.lineTo(f.x + Math.cos(an) * r * 1.3, f.y + Math.sin(an) * r * 1.3);
+        }
+        ctx.stroke();
       } else if (f.kind === 'ring') {
         ctx.strokeStyle = U.rgba(f.color, a * 0.8);
         ctx.lineWidth = 2 + a * 3;
@@ -2219,7 +2271,8 @@ ES.render = (function () {
     if (shadow) glow(ctx, 0, -20 * s, 34 * s, '#5b3fd9', 0.35);
     ctx.scale(s, s);
     if (o.locked) ctx.globalAlpha = 0.35;
-    drawFigure(ctx, art, shadow, false, { walk: 0.6, moving: false, atk: 0, time: 0.3, seed: 2 });
+    // opts.pose permite ver otra postura (p. ej. a mitad de golpe) al revisar dibujos
+    drawFigure(ctx, art, shadow, false, o.pose || { walk: 0.6, moving: false, atk: 0, time: 0.3, seed: 2 });
     ctx.globalAlpha = 1;
   }
 

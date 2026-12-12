@@ -44,22 +44,29 @@ ES.battle = (function () {
   function create(levelId, save, h) {
     hooks = h || {};
     const L = D.level(levelId);
-    const hs = D.heroStats(save.hero, save.weapon);
+    const hs = D.heroStats(save.hero, save.weapon, D.saveMods(save));
     const up = save.upgrades;
-    const baseHp = Math.round(500 * (1 + 0.2 * (up.barrera - 1)));
+    const baseHp = Math.round(500 * (1 + 0.2 * (up.barrera - 1)) * (1 + hs.base));
     const ally = save.hunter && D.HUNTERS[save.hunter] ? save.hunter : '';
+    // Pociones que se pueden gastar en esta batalla (las que lleves, hasta perBattle de cada una)
+    const pots = {};
+    D.POTION_ORDER.forEach(function (k) {
+      const have = (save.shop && save.shop.potions[k]) || 0;
+      pots[k] = { left: Math.min(have, D.POTIONS[k].perBattle), cd: 0, had: have > 0 };
+    });
     B = {
       L: L, theme: D.THEMES[L.theme], t: 0, phase: 'prep', phaseT: 3.5,
       over: false, result: null,
       ents: [], projs: [], drops: [], parts: [], texts: [], fx: [], strikes: [],
-      weapon: D.WEAPONS[save.weapon] || D.WEAPONS.daga, heroArt: D.heroArt(save.hero, save.weapon),
+      weapon: D.WEAPONS[save.weapon] || D.WEAPONS.punos, heroArt: D.heroArt(save.hero, save.weapon),
+      pots: pots, auto: !!(save.settings && save.settings.auto), autoT: 0, autoIdx: 0,
       // Cazador aliado: la primera llamada está lista a los pocos segundos de empezar
       allyId: ally, allyCd: ally ? D.HUNTERS[ally].cd * 0.4 : 0, allyEnt: null, guard: null,
       base: { hp: baseHp, maxHp: baseHp, hitT: 0, sentT: 1.5 },
       gate: { pulse: 0, closing: 0 },
       hero: null, hs: hs,
       mana: 20, manaRate: 2.5 * (1 + 0.15 * (up.cristal - 1)) * hs.manaMult,
-      gold: 0, goldMult: 1 + 0.1 * (up.botin - 1), xp: 0, kills: 0, raised: 0,
+      gold: 0, goldMult: 1 + 0.1 * (up.botin - 1) + hs.gold, xp: 0, kills: 0, raised: 0,
       // para la misión diaria
       summons: 0, casts: 0, allyCalls: 0, bossKills: 0,
       // Zona de penalización: segundos aguantados y cuándo sale el siguiente grupo
@@ -145,10 +152,11 @@ ES.battle = (function () {
 
   function spawnHero() {
     const hs = B.hs;
-    const def = { name: D.HERO.name, art: B.heroArt, hp: hs.maxHp, dmg: hs.dmg, atk: hs.atkInt, range: 12, speed: hs.speed, size: 1.08 };
+    const def = { name: D.HERO.name, art: B.heroArt, hp: hs.maxHp, dmg: hs.dmg, atk: hs.atkInt, range: hs.reach, speed: hs.speed, armor: hs.armor || 0, size: 1.08 };
     const h = makeEnt(def, 'A');
     h.hero = true; h.shadow = false;
     h.x = BASE_X + 110; h.z = 0.55; h.lastHurt = -10; h.dashT = 0; h.dashV = 0; h.dashHit = null; h.alt = false;
+    h.combo = 0; h.rushN = 0; h.rushT = 0;           // combo de golpes y ráfaga de Mutilación
     B.hero = h;
     B.ents.push(h);
   }
@@ -183,7 +191,9 @@ ES.battle = (function () {
       for (const id in B.unitCd) if (B.unitCd[id] > 0) B.unitCd[id] = Math.max(0, B.unitCd[id] - dt);
       for (const id in B.skillCd) if (B.skillCd[id] > 0) B.skillCd[id] = Math.max(0, B.skillCd[id] - dt);
       if (B.allyCd > 0) B.allyCd = Math.max(0, B.allyCd - dt);
+      for (const k in B.pots) if (B.pots[k].cd > 0) B.pots[k].cd = Math.max(0, B.pots[k].cd - dt);
       updateSentinels(dt);
+      if (B.auto) autoSummon(dt);
     }
     updateStrikes(dt);
     const ents = B.ents;
@@ -397,6 +407,8 @@ ES.battle = (function () {
     const d = Math.abs(t.x - e.x) - t.r - e.r;
     if (d > e.range + e.jitter + 16) return;            // se ha apartado: falla
     let dmg = e.dmg, crit = false;
+    const heavy = e.hero && e.combo % 3 === 0;           // remate del combo: +60 %
+    if (heavy) dmg *= 1.6;
     if (e.hero && Math.random() < B.hs.crit) { dmg *= B.hs.critMult; crit = true; }
     if (e.def.vsBeast && t.beast) dmg *= e.def.vsBeast;
     if (e.aoe) aoeDamage(e.side, t.x, e.aoe, dmg, e, e.knock);
@@ -408,8 +420,11 @@ ES.battle = (function () {
     if (e.def.venom && !t.dead) t.slowT = Math.max(t.slowT, 1.2);      // mordisco venenoso: ralentiza
     const y = footY(t) - 20 * t.size;
     if (e.hero) {
-      addFx('slash', t.x - e.dir * 6, y, 0.18, { dir: e.dir, color: crit ? '#ffe066' : '#8fe3ff', r: 22 });
-      ES.audio.play('slash');
+      const col = crit ? '#ffe066' : heavy ? '#ffffff' : B.weapon.blades ? B.weapon.edge : '#e8f0ff';
+      if (!B.weapon.blades) addFx('punch', t.x - e.dir * t.r * 0.5, y, heavy ? 0.24 : 0.16, { color: col, r: heavy ? 18 : 11 });
+      else addFx('slash', t.x - e.dir * 6, y, heavy ? 0.24 : 0.18, { dir: e.dir, color: col, r: heavy ? 32 : 22 });
+      if (heavy) { B.shake = Math.max(B.shake, 0.08); if (!t.dead && !t.boss) push(t, 10 * e.dir); }
+      ES.audio.play(heavy ? 'heavy' : B.weapon.blades ? 'slash' : 'punch');
     } else {
       ES.audio.play(e.size > 1.3 || e.aoe ? 'heavy' : 'hit');
     }
@@ -442,6 +457,12 @@ ES.battle = (function () {
     // Fuera de combate se regenera (como en el original: retírate a curarte).
     if (B.t - h.lastHurt > 3 && h.hp < h.maxHp) h.hp = Math.min(h.maxHp, h.hp + h.maxHp * B.hs.regen * dt);
 
+    // Mutilación: la ráfaga sigue aunque Jinwoo se mueva
+    if (h.rushN > 0 && !B.over) {
+      h.rushT -= dt;
+      if (h.rushT <= 0) { rushHit(h); h.rushN--; h.rushT = 0.085; }
+    }
+
     const mv = B.over ? 0 : B.moveDir;
     h.moving = false;
     if (mv !== 0) {
@@ -461,7 +482,8 @@ ES.battle = (function () {
       }
     }
 
-    // Ataque automático: cuerpo a cuerpo si puede, daga arrojadiza si no.
+    // Ataque automático, solo cuerpo a cuerpo (por ahora Jinwoo no hace daño a distancia).
+    // Cada tercer golpe es un remate más fuerte.
     let tgt = null, best = Infinity;
     for (let i = 0; i < B.ents.length; i++) {
       const f = B.ents[i];
@@ -475,20 +497,34 @@ ES.battle = (function () {
     if (!tgt || B.over) return;
     if (best <= h.range) {
       if (mv === 0) h.dir = tgt.x >= h.x ? 1 : -1;
-      if (h.atkT <= 0) {
+      if (h.atkT <= 0 && h.rushN <= 0) {
         h.atkT = h.atkInt;
         h.atkAnim = 1;
         h.alt = !h.alt;
+        h.combo++;
         h.hitTarget = tgt;
         h.hitT = 0.1;
       }
-    } else if (best <= 150 && h.atkT <= 0) {
-      if (mv === 0) h.dir = tgt.x >= h.x ? 1 : -1;
-      h.atkT = h.atkInt * 1.7;
-      h.atkAnim = 1;
+    } else if (best > 60) h.combo = 0;               // lejos de todo: el combo vuelve a empezar
+  }
+
+  /** Un golpe de la ráfaga de Mutilación: a lo que haya justo delante (hasta 3). */
+  function rushHit(h) {
+    const list = enemiesInFront(h, -14, h.range + 46).filter(function (f) { return f.riseT <= 0; })
+      .sort(function (a, b) { return Math.abs(a.x - h.x) - Math.abs(b.x - h.x); }).slice(0, 3);
+    h.atkAnim = 1;
+    h.alt = !h.alt;
+    const fist = !B.weapon.blades;
+    list.forEach(function (f) {
       const crit = Math.random() < B.hs.crit;
-      shoot(h, tgt, h.dmg * 0.55 * (crit ? B.hs.critMult : 1), 'dagger', 0, crit);
-    }
+      const a = h.dmg * 0.7 * (crit ? B.hs.critMult : 1);
+      damage(f, a, h, crit);
+      heroOnHit(f, a);
+      const y = footY(f) - 20 * f.size + U.rand(-8, 8);
+      if (fist) addFx('punch', f.x - h.dir * f.r * 0.4, y, 0.16, { color: crit ? '#ffe066' : '#e8f0ff', r: 12 });
+      else addFx('slash', f.x + U.rand(-6, 6), y, 0.16, { dir: h.alt ? h.dir : -h.dir, color: crit ? '#ffe066' : B.weapon.edge, r: 16 + Math.random() * 10 });
+    });
+    if (list.length) ES.audio.play(fist ? 'punch' : 'slash');
   }
 
   /** Efectos del arma de Jinwoo al golpear: veneno (Kasaka) y rayo que salta (Baran). */
@@ -532,7 +568,13 @@ ES.battle = (function () {
 
   function damage(t, amount, src, crit) {
     if (t.dead || t.untargetable || t.invuln > 0) return 0;
-    let a = amount * (1 - (t.armor || 0));
+    const byHero = !!(src && src.hero);
+    // El Matacaballeros atraviesa parte de la armadura; los títulos dan extra contra bestias o jefes
+    let a = amount * (1 - (t.armor || 0) * (byHero ? 1 - B.hs.pierce : 1));
+    if (byHero) {
+      if (t.beast && B.hs.vsBeast) a *= 1 + B.hs.vsBeast;
+      if (t.boss && B.hs.vsBoss) a *= 1 + B.hs.vsBoss;
+    }
     if (t.vulnT > 0) a *= 1.3;
     a = Math.max(1, a);
     t.hp -= a;
@@ -838,7 +880,7 @@ ES.battle = (function () {
     B.allyCd = H.cd * B.hs.cdMult;
     addFx('pillar', e.x, groundY(e), 0.7, { color: '#ffd54f', r: 16 * e.size });
     addFx('ring', e.x, groundY(e) - 10, 0.8, { color: '#ffe082', r: 70 });
-    ES.audio.play('unique');
+    ES.audio.play('ally_' + id);                     // cada cazador tiene su propia llamada
     emit('ally', { id: id });
     return 'ok';
   }
@@ -896,7 +938,7 @@ ES.battle = (function () {
         }
         B.base.hp = Math.min(B.base.maxHp, B.base.hp + B.base.maxHp * 0.015);
         addFx('ring', e.x, groundY(e) - 6, 0.7, { color: '#7dffb0', r: 230 });
-        ES.audio.play('crystal');
+        ES.audio.play('heal');
       }
     } else if (id === 'jinho') {
       // Escudo delante de la Barrera; golpea lo que se acerque
@@ -907,7 +949,7 @@ ES.battle = (function () {
         damage(t, dmg, e);
         if (!t.dead && !t.boss) push(t, 30 * e.dir);
         sparks(t.x, footY(t) - 20 * t.size, '#ffe082', 4);
-        ES.audio.play('hit');
+        ES.audio.play('clang');
       }
     } else if (id === 'jongin') {
       // Lluvia de fuego sobre el grupo más grande que tenga a tiro
@@ -965,7 +1007,7 @@ ES.battle = (function () {
             e.atkT = 0.45; e.atkAnim = 1;
             aoeDamage('A', t.x, 26, dmg * 1.1, e);
             addFx('slash', t.x, footY(t) - 20 * t.size, 0.18, { dir: e.dir, color: '#ffffff', r: 24 });
-            ES.audio.play('hit');
+            ES.audio.play('claw');
           }
         }
       }
@@ -984,7 +1026,7 @@ ES.battle = (function () {
           const cx = e.x + e.dir * 40;
           aoeDamage('A', cx, 50, dmg * 1.5, e);
           addFx('slash', cx, footY(e) - 22, 0.22, { dir: e.dir, color: '#ffe082', r: 46 });
-          ES.audio.play('slash');
+          ES.audio.play('blade');
         }
       }
     }
@@ -1019,7 +1061,54 @@ ES.battle = (function () {
     return 'ok';
   }
 
-  /** Lanza una habilidad. Devuelve 'ok', 'cd', 'none' (sin objetivos) u 'over'. */
+  /**
+   * Invocación automática (botón AUTO): cada poco invoca la siguiente sombra del
+   * equipo que esté lista y que se pueda pagar, por turnos, para que no salga
+   * siempre la más barata. Las únicas salen en cuanto se puede.
+   */
+  function autoSummon(dt) {
+    B.autoT -= dt;
+    if (B.autoT > 0 || B.phase === 'prep') return;
+    B.autoT = 0.35;
+    const n = B.deck.length;
+    if (!n || allyCount() >= POP_CAP) return;
+    for (let i = 0; i < n; i++) {
+      const k = (B.autoIdx + i) % n, id = B.deck[k], def = D.UNITS[id];
+      if (def.unique && B.ents.some(function (e) { return !e.dead && e.unitId === id; })) continue;
+      if (B.unitCd[id] > 0) continue;
+      if (B.mana < def.cost) return;               // espera a tener maná para la que toca
+      if (summon(id) === 'ok') { B.autoIdx = (k + 1) % n; emit('autoSummon', { id: id }); }
+      return;
+    }
+  }
+  function setAuto(on) { if (B) { B.auto = !!on; B.autoT = 0.2; } }
+
+  /** Bebe una poción. Devuelve 'ok' o el motivo: 'none', 'cd', 'full', 'over'. */
+  function usePotion(id) {
+    if (!B || B.over) return 'over';
+    const p = B.pots[id], P = D.POTIONS[id], h = B.hero;
+    if (!p || !P || !h || h.dead) return 'none';
+    if (p.left <= 0) return 'none';
+    if (p.cd > 0) return 'cd';
+    if (id === 'vida' && h.hp >= h.maxHp) return 'full';
+    if (hooks.usePotion && !hooks.usePotion(id)) { p.left = 0; return 'none'; }
+    p.left--;
+    p.cd = P.cd;
+    if (id === 'vida') {
+      const a = Math.round(h.maxHp * 0.4);
+      h.hp = Math.min(h.maxHp, h.hp + a);
+      text(h.x, footY(h) - 52, '+' + a, '#7dffb0', 13);
+    } else {
+      B.mana += 40;
+      text(h.x, footY(h) - 52, '+40', '#7fd8ff', 13);
+    }
+    addFx('ring', h.x, footY(h) - 14, 0.6, { color: P.color, r: 40 });
+    for (let i = 0; i < 8; i++) part(h.x + U.rand(-10, 10), footY(h) - U.rand(10, 40), U.rand(-20, 20), U.rand(-90, -40), 0.7, P.color, 2.5, 'spark');
+    ES.audio.play('potion');
+    return 'ok';
+  }
+
+  /** Lanza una habilidad. Devuelve 'ok', 'cd', 'none'/'far' (sin objetivos) u 'over'. */
   function cast(id) {
     if (!B || B.over) return 'over';
     const h = B.hero;
@@ -1041,19 +1130,13 @@ ES.battle = (function () {
   }
 
   const SKILL_FN = {
+    // Mutilación (id «dagas»): 5 golpes muy rápidos a lo que haya justo delante
     dagas: function (h) {
-      const list = enemiesInFront(h, -10, 280).sort(function (a, b) { return Math.abs(a.x - h.x) - Math.abs(b.x - h.x); });
-      h.atkAnim = 1;
-      for (let i = 0; i < 7; i++) {
-        const t = list[i % Math.max(1, list.length)];
-        if (t && i < list.length) {
-          const crit = Math.random() < B.hs.crit;
-          shoot(h, t, h.dmg * 2.2 * (crit ? B.hs.critMult : 1), 'dagger', 0, crit);
-        } else {
-          // dagas de adorno cuando hay menos enemigos que dagas
-          shoot(h, { x: h.x + h.dir * (160 + i * 18), z: U.rand(0, 1), size: 1, dead: true }, 0, 'dagger', 0);
-        }
-      }
+      const near = enemiesInFront(h, -14, h.range + 46).filter(function (f) { return f.riseT <= 0; });
+      if (!near.length) return 'far';
+      h.rushN = 5;
+      h.rushT = 0;
+      addFx('ring', h.x + h.dir * 30, footY(h) - 18, 0.35, { color: B.weapon.blades ? B.weapon.edge : '#e8f0ff', r: 46 });
       ES.audio.play('daggers');
       return 'ok';
     },
@@ -1098,13 +1181,14 @@ ES.battle = (function () {
       ES.audio.play('swap');
       return 'ok';
     },
+    // Alcance corto (unos pasos por delante): por ahora nada de Jinwoo hace daño lejos
     autoridad: function (h) {
-      const list = enemiesInFront(h, -20, 420);
+      const list = enemiesInFront(h, -20, 210);
       list.forEach(function (f) {
         damage(f, h.dmg * 1.5, h);
         if (!f.dead) { push(f, h.dir * (f.boss ? 30 : 110)); f.hitTarget = null; f.atkT = Math.max(f.atkT, 0.6); }
       });
-      addFx('wave', h.x, footY(h) - 20, 0.6, { dir: h.dir, r: 420, color: '#8fe3ff' });
+      addFx('wave', h.x, footY(h) - 20, 0.6, { dir: h.dir, r: 210, color: '#8fe3ff' });
       B.shake = 0.4;
       ES.audio.play('push');
       return 'ok';
@@ -1242,6 +1326,7 @@ ES.battle = (function () {
     W: W, BASE_X: BASE_X, GATE_X: GATE_X, LANE_Y: LANE_Y, DEPTH: DEPTH, POP_CAP: POP_CAP,
     on: on, create: create, update: update, get: get, end: end,
     setMove: setMove, summon: summon, cast: cast, callAlly: callAlly, extractFx: extractFx,
+    usePotion: usePotion, setAuto: setAuto,
     allyCount: function () { return B ? allyCount() : 0; },
     enemiesAlive: function () { return B ? enemiesAlive() : 0; },
     footY: footY, debugWin: debugWin, dailyStats: dailyStats

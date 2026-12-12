@@ -6,8 +6,10 @@ Mecánicas inspiradas en *Army of Darkness: Defense* y ambientación de *Solo
 Leveling*. **Proyecto personal, no comercial**; todo el arte y el sonido se
 generan por código. El diseño completo está en [DISENO.md](DISENO.md).
 
-Versión actual: **alpha 0.1.5** (apartado «Novedades» en la pantalla de inicio).
-La 0.1.5 trae la **Misión diaria** del Sistema y la **Zona de penalización**.
+Versión actual: **alpha 0.1.6** (apartado «Novedades» en la pantalla de inicio).
+La 0.1.6 trae a Jinwoo **solo cuerpo a cuerpo** (empieza a puñetazos, luego la
+daga), la **Tienda del Sistema** (pociones y equipo), la **invocación
+automática**, **logros y títulos** y **música generada** por tipo de Puerta.
 Lo que trae cada versión se ve dentro del juego, en **Novedades**.
 
 ---
@@ -63,7 +65,7 @@ Queda con su icono, a pantalla completa, en horizontal y funcionando sin conexi�
 
 1. Sube la versión en **tres sitios** que deben coincidir:
    - `VERSION` (y `BUILD_DATE`) en `js/utils.js`;
-   - `CACHE` en `sw.js` (`ejercito-sombras-v0.1.1`, por ejemplo);
+   - `CACHE` en `sw.js` (`ejercito-sombras-v0.1.6`, por ejemplo);
    - `data-build` en `index.html`.
 
    Y añade arriba del todo en `CHANGELOG` (`js/data.js`) lo que trae la
@@ -91,6 +93,40 @@ diaria; vuelve a sortear la de hoy). En la pausa de la batalla hay **Ganar ya**
 para saltar combates. Úsalo para probar las pantallas sin farmear; *Borrar la
 partida* lo deja todo como nuevo.
 
+### Tus propios sonidos y músicas
+
+El juego suena con efectos y músicas generados por código, pero cualquiera se
+puede cambiar por un archivo tuyo (mp3, ogg, wav o m4a):
+
+1. Crea en el repositorio la carpeta `sonidos/` y sube ahí el archivo.
+2. En `js/audio.js`, dentro del bloque `FILES` (arriba del todo), añade una
+   línea con el nombre del sonido y la ruta:
+
+   ```js
+   const FILES = {
+     ally_joohee: 'sonidos/joohee.mp3',
+     music_cave: 'sonidos/cueva.mp3',
+   };
+   ```
+
+3. Sube la versión como siempre (los tres sitios + Novedades).
+
+Nombres que se pueden cambiar:
+
+- **Efectos**: `punch` (puñetazo), `slash` (tajo), `heavy` (remate), `daggers`
+  (Mutilación), `dash` (Embestida), `arise` (¡Levántate!), `summon`, `unique`,
+  `potion`, `buy`, `boss`, `win`, `lose`, `levelup`, `coin`, `system`…
+- **Cazadores**: `ally_joohee`, `ally_jinho`, `ally_yoonho`, `ally_jongin`,
+  `ally_haein` (al llamarlos) y `heal`, `clang`, `claw`, `blade` (sus golpes).
+- **Músicas** (se repiten en bucle): `music_menu`, `music_cave`,
+  `music_forest`, `music_temple`, `music_camp`, `music_ice`, `music_hive`,
+  `music_castle`, `music_lair`, `music_cartenon`, `music_desert` y
+  `music_boss` (sustituye a la de la Puerta cuando sale el jefe).
+
+Si un archivo no está o no se puede leer, suena el generado de siempre (la
+consola lo avisa). Para ver qué suena, en la consola: `ES.audio.info()`.
+Usa solo sonidos tuyos o con licencia libre, nunca sacados del anime.
+
 ### Qué apuntar cuando pruebes
 
 - Puertas que se hacen muy fáciles o muy difíciles (y con qué nivel/mejoras).
@@ -105,6 +141,12 @@ partida* lo deja todo como nuevo.
 - Misión diaria: si las cifras salen en 2–4 batallas (la idea) o se hacen
   pesadas, y qué tareas no te gustan. Zona de penalización: si aguantas los
   2 minutos y cuánto sufres al final (con el bot se pasa ~3 de cada 4 veces).
+- Puños y daga (0.1.6): si empezar a puñetazos se hace muy lento, si se nota
+  el remate del tercer golpe y si Mutilación compensa tener que acercarse.
+- Tienda: si los precios encajan con el oro que sacas, si usas las pociones y
+  si los botones de poción (arriba a la izquierda) se tocan bien.
+- AUTO: si invoca con sentido o prefieres hacerlo a mano.
+- Música: si alguna cansa o se oye demasiado; el volumen está en Ajustes.
 - Botones pequeños, toques que no responden, cosas tapadas por el pulgar.
 - Tirones (sobre todo con muchas unidades) y el modelo de móvil.
 - Textos o reglas que no se entienden.
@@ -118,9 +160,9 @@ partida* lo deja todo como nuevo.
 | `index.html` | Pantallas y HUD; carga los scripts en orden |
 | `css/styles.css` | Estilo «ventana del Sistema», HUD y pantallas |
 | `js/utils.js` | Versión, utilidades e iconos SVG |
-| `js/data.js` | **Todos los números**: sombras, enemigos, jefes, habilidades, Puertas, mejoras, tareas de la misión diaria y Zona de penalización; y las Novedades (`CHANGELOG`) |
-| `js/store.js` | Partida en `localStorage` (`ejercito-sombras.v1`), misión diaria (sorteo, progreso, recompensa), copias de seguridad |
-| `js/audio.js` | Efectos de sonido sintetizados (Web Audio) |
+| `js/data.js` | **Todos los números**: sombras, enemigos, jefes, habilidades, armas, Tienda (pociones y equipo), títulos, Puertas, mejoras, misión diaria y Zona de penalización; y las Novedades (`CHANGELOG`) |
+| `js/store.js` | Partida en `localStorage` (`ejercito-sombras.v1`), compras, títulos, misión diaria (sorteo, progreso, recompensa), copias de seguridad |
+| `js/audio.js` | Efectos y música generados (Web Audio) y bloque `FILES` para sonidos propios |
 | `js/battle.js` | Simulación de la batalla (sin dibujo) |
 | `js/render.js` | Dibujo en el lienzo: personajes, escenarios, efectos, cámara |
 | `js/ui.js` | Pantallas, HUD, ventanas y mensajes del Sistema |

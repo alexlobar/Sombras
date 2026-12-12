@@ -17,6 +17,7 @@ ES.store = (function () {
   let canSave = true;
   let timer = null;
   let lastError = null;
+  let freshTitles = [];                     // títulos dados al cargar (para avisar al abrir)
   const listeners = [];
 
   function defaultState() {
@@ -34,15 +35,19 @@ ES.store = (function () {
       loadout: ['dagas', 'embestida'],      // habilidades elegidas
       upgrades: { barrera: 1, cristal: 1, centinelas: 0, botin: 1 },
       levels: {},                           // { "3": { stars, clears } }
-      stats: { battles: 0, wins: 0, losses: 0, kills: 0, raised: 0, playSec: 0 },
+      // bosses, summons, dailies y penalties cuentan desde la 0.1.6 (para los logros)
+      stats: { battles: 0, wins: 0, losses: 0, kills: 0, raised: 0, playSec: 0, bosses: 0, summons: 0, dailies: 0, penalties: 0 },
       hunt: {},                             // enemigos abatidos por tipo (para extraer sombras comunes)
       hunter: '',                           // cazador aliado elegido ('' = ninguno)
-      weapon: 'daga',                       // arma de Jinwoo
+      weapon: 'punos',                      // arma de Jinwoo (empieza a puñetazos)
       castle: { best: 0 },                  // piso más alto superado del Castillo del Demonio
       // Misión diaria: día (AAAA-MM-DD local), sus 3 tareas, si se completó (y qué dio)
       // y el día en que está abierta la Zona de penalización
       daily: { day: '', tasks: [], done: false, reward: null, penalty: '', penaltyDone: false },
-      settings: { sound: true, vibrate: true, numbers: true, fullscreen: true, speed: 1 },
+      // Tienda del Sistema: pociones que llevas, lo comprado y el equipo puesto en cada hueco
+      shop: { potions: { vida: 0, mana: 0 }, own: {}, equip: { cuerpo: '', anillo: '', colgante: '' } },
+      titles: { got: {}, on: '' },          // títulos conseguidos y el que llevas puesto
+      settings: { sound: true, music: true, musicVol: 0.6, vibrate: true, numbers: true, fullscreen: true, speed: 1, auto: false },
       flags: { tutorial: false, news: '' },
       lastBackup: ''
     };
@@ -111,9 +116,31 @@ ES.store = (function () {
       });
     }
     s.castle.best = int(raw.castle && raw.castle.best, 0, 0, 9999);
+
+    const sh = raw.shop;
+    if (sh && typeof sh === 'object') {
+      D.POTION_ORDER.forEach(function (k) { s.shop.potions[k] = int(sh.potions && sh.potions[k], 0, 0, D.POTIONS[k].max); });
+      if (sh.own && typeof sh.own === 'object') {
+        Object.keys(sh.own).forEach(function (k) {
+          if (sh.own[k] === true && (D.GEAR[k] || (D.WEAPONS[k] && D.WEAPONS[k].price))) s.shop.own[k] = true;
+        });
+      }
+      D.EQUIP_SLOTS.forEach(function (sl) {
+        const id = sh.equip && sh.equip[sl];
+        s.shop.equip[sl] = D.GEAR[id] && D.GEAR[id].slot === sl && s.shop.own[id] ? id : '';
+      });
+    }
     // Cazador y arma: solo si de verdad están disponibles con este progreso
     s.hunter = D.HUNTERS[raw.hunter] && hunterOpenIn(s, raw.hunter) ? raw.hunter : '';
-    s.weapon = D.WEAPONS[raw.weapon] && weaponOpenIn(s, raw.weapon) ? raw.weapon : 'daga';
+    s.weapon = D.WEAPONS[raw.weapon] && weaponOpenIn(s, raw.weapon) ? raw.weapon : bestWeapon(s);
+
+    const ti = raw.titles;
+    if (ti && typeof ti === 'object') {
+      if (ti.got && typeof ti.got === 'object') {
+        D.TITLE_ORDER.forEach(function (id) { if (ti.got[id] === true) s.titles.got[id] = true; });
+      }
+      s.titles.on = s.titles.got[ti.on] ? ti.on : '';
+    }
 
     const dy = raw.daily;
     if (dy && typeof dy === 'object') {
@@ -137,6 +164,9 @@ ES.store = (function () {
 
     const se = raw.settings || {};
     s.settings.sound = bool(se.sound, true);
+    s.settings.music = bool(se.music, true);
+    s.settings.musicVol = num(se.musicVol, 0.6, 0, 1);
+    s.settings.auto = bool(se.auto, false);
     s.settings.vibrate = bool(se.vibrate, true);
     s.settings.numbers = bool(se.numbers, true);
     s.settings.fullscreen = bool(se.fullscreen, true);
@@ -157,6 +187,8 @@ ES.store = (function () {
     if (!text) { state = defaultState(); return 'new'; }
     try {
       state = cleanState(JSON.parse(text));
+      // Partidas de antes de los títulos: los logros ya cumplidos se dan al cargar
+      freshTitles = checkTitles();
       return 'ok';
     } catch (e) {
       try { localStorage.setItem(BACKUP_KEY, text); } catch (e2) { /* sin espacio: se pierde la copia */ }
@@ -196,13 +228,107 @@ ES.store = (function () {
   function clearedIn(s, id) { const r = s.levels[id]; return !!(r && r.clears > 0); }
   /** Los cazadores aliados se ganan al despejar su Puerta (también vale para partidas antiguas). */
   function hunterOpenIn(s, id) { return clearedIn(s, D.HUNTERS[id].gate); }
+  /** Las armas se ganan con el progreso (Puerta o piso) o comprándolas en la Tienda. */
   function weaponOpenIn(s, id) {
-    if (id === 'kasaka') return clearedIn(s, 12);
-    if (id === 'baran') return s.castle.best >= 20;
-    return id === 'daga';
+    const w = D.WEAPONS[id];
+    if (!w) return false;
+    const o = w.open;
+    if (!o) return true;                              // los puños
+    if (o.gate) return clearedIn(s, o.gate);
+    if (o.floor) return s.castle.best >= o.floor;
+    if (o.shop) return !!s.shop.own[id];
+    return false;
+  }
+  /** La más fuerte que tengas (para partidas cuya arma ya no vale). */
+  function bestWeapon(s) {
+    let best = 'punos';
+    D.WEAPON_ORDER.forEach(function (id) { if (weaponOpenIn(s, id) && D.WEAPONS[id].dmg > D.WEAPONS[best].dmg) best = id; });
+    return best;
   }
   function hunterOpen(id) { return hunterOpenIn(state, id); }
   function weaponOpen(id) { return weaponOpenIn(state, id); }
+
+  /** Estadísticas de Jinwoo con su arma, su equipo y su título. */
+  function heroStats() { return D.heroStats(state.hero, state.weapon, D.saveMods(state)); }
+
+  /* ---------- Tienda del Sistema ---------- */
+
+  /** '' si se puede comprar; si no, el motivo ('req', 'max', 'own', 'gold'). */
+  function canBuy(kind, id) {
+    const s = state;
+    if (kind === 'potion') {
+      const p = D.POTIONS[id];
+      if (s.shop.potions[id] >= p.max) return 'max';
+      return s.gold >= p.price ? '' : 'gold';
+    }
+    const it = kind === 'gear' ? D.GEAR[id] : D.WEAPONS[id];
+    if (!it || !it.price) return 'req';
+    if (s.shop.own[id]) return 'own';
+    if (it.req && !clearedIn(s, it.req)) return 'req';
+    return s.gold >= it.price ? '' : 'gold';
+  }
+  function buyPotion(id) {
+    if (canBuy('potion', id)) return false;
+    state.gold -= D.POTIONS[id].price;
+    state.shop.potions[id] += 1;
+    commit('shop');
+    return true;
+  }
+  /** Compra una pieza de equipo; si el hueco estaba vacío o lo que llevas es peor, se la pone. */
+  function buyGear(id) {
+    if (canBuy('gear', id)) return false;
+    const it = D.GEAR[id];
+    state.gold -= it.price;
+    state.shop.own[id] = true;
+    const cur = D.GEAR[state.shop.equip[it.slot]];
+    if (!cur || cur.price < it.price) state.shop.equip[it.slot] = id;
+    commit('shop');
+    return true;
+  }
+  /** Compra un arma de la Tienda; se equipa sola si es mejor que la que llevas. */
+  function buyWeapon(id) {
+    if (canBuy('weapon', id)) return false;
+    const w = D.WEAPONS[id];
+    state.gold -= w.price;
+    state.shop.own[id] = true;
+    if (w.dmg > D.WEAPONS[state.weapon].dmg) state.weapon = id;
+    commit('shop');
+    return true;
+  }
+  /** Se pone (o se quita, si ya la llevas) una pieza comprada. */
+  function toggleGear(id) {
+    const it = D.GEAR[id];
+    if (!it || !state.shop.own[id]) return false;
+    state.shop.equip[it.slot] = state.shop.equip[it.slot] === id ? '' : id;
+    commit('shop');
+    return true;
+  }
+  /** Gasta una poción en batalla. Se descuenta ya, aunque luego se abandone. */
+  function usePotion(id) {
+    if (!D.POTIONS[id] || state.shop.potions[id] <= 0) return false;
+    state.shop.potions[id] -= 1;
+    save();
+    return true;
+  }
+
+  /* ---------- Logros y títulos ---------- */
+
+  /** Da los títulos cuyo logro ya está cumplido. Devuelve los nuevos. */
+  function checkTitles() {
+    const t = state.titles, fresh = [];
+    D.TITLE_ORDER.forEach(function (id) {
+      const T = D.TITLES[id];
+      if (!t.got[id] && T.stat(state) >= T.goal) { t.got[id] = true; fresh.push(id); }
+    });
+    if (fresh.length && !t.on) t.on = fresh[0];     // el primero se pone solo
+    return fresh;
+  }
+  function setTitle(id) {
+    if (id && !state.titles.got[id]) return false;
+    state.titles.on = state.titles.on === id ? '' : id;
+    commit('hero');
+    return true;
+  }
 
   function isLevelOpen(id) {
     const L = D.level(id);
@@ -284,6 +410,7 @@ ES.store = (function () {
     else { points += 1; box = '+1 punto de estado'; }
     state.gold += gold;
     state.hero.points += points;
+    state.stats.dailies += 1;
     d.done = true;
     d.reward = { gold: gold, points: points, box: box };
     return d.reward;
@@ -391,7 +518,7 @@ ES.store = (function () {
       : L.floor ? { stars: 0, clears: L.floor <= s.castle.best ? 1 : 0 } : s.levels[r.levelId] || { stars: 0, clears: 0 };
     const first = r.win && rec.clears === 0;
     const out = { first: first, units: [], skills: [], cls: '', bonus: 0, ups: 0, hunted: [], hunters: [], weapon: '', record: 0,
-      points: 0, penalty: false, daily: null, dailyOpened: false };
+      points: 0, penalty: false, daily: null, dailyOpened: false, titles: [] };
 
     // Las bajas cuentan aunque se pierda; al llegar a la cifra, la sombra se extrae sola.
     if (r.killsBy) {
@@ -408,6 +535,8 @@ ES.store = (function () {
     s.stats.kills += r.kills;
     s.stats.raised += r.raised;
     s.stats.playSec += Math.round(r.time);
+    s.stats.bosses += int(r.bossKills, 0, 0, 999);
+    s.stats.summons += int(r.summons, 0, 0, 1e5);
     if (r.win) {
       s.stats.wins += 1;
       out.bonus = first ? L.reward : Math.round(L.reward / 2);
@@ -418,6 +547,7 @@ ES.store = (function () {
         out.penalty = true;
         s.hero.points += L.points;
         s.daily.penaltyDone = true;
+        s.stats.penalties += 1;
       } else if (L.floor) {
         if (L.floor > s.castle.best) { s.castle.best = L.floor; out.record = L.floor; }
       } else {
@@ -449,6 +579,7 @@ ES.store = (function () {
     const hadDaily = s.daily.day === todayKey();
     out.daily = dailyProgress(r, L);
     if (!hadDaily && rollDaily()) out.dailyOpened = true;
+    out.titles = checkTitles();
     // La XP ya se ha ido sumando durante la batalla (los niveles suben en
     // directo); aquí solo se guarda.
     save(true);
@@ -464,6 +595,7 @@ ES.store = (function () {
       throw new Error('El archivo no parece una partida de Ejército de Sombras.');
     }
     state = cleanState(parsed);
+    checkTitles();
     save(true);
     emit('import');
   }
@@ -497,6 +629,9 @@ ES.store = (function () {
     isLevelOpen: isLevelOpen, addXp: addXp, spendPoint: spendPoint, upgradeUnit: upgradeUnit, upgrade: upgrade,
     unlockUnit: unlockUnit, unlockSkill: unlockSkill, setDeck: setDeck, setLoadout: setLoadout,
     hunterOpen: hunterOpen, weaponOpen: weaponOpen, setHunter: setHunter, setWeapon: setWeapon, nextFloor: nextFloor,
+    heroStats: heroStats, canBuy: canBuy, buyPotion: buyPotion, buyGear: buyGear, buyWeapon: buyWeapon, toggleGear: toggleGear,
+    usePotion: usePotion, checkTitles: checkTitles, setTitle: setTitle, clearedIn: function (id) { return clearedIn(state, id); },
+    freshTitles: function () { const f = freshTitles; freshTitles = []; return f; },
     todayKey: todayKey, dailyOpen: dailyOpen, rollDaily: rollDaily, penaltyId: penaltyId, progressP: progressP,
     dailyCounts: dailyCounts,
     applyResult: applyResult, exportText: exportText, importText: importText, markBackup: markBackup,

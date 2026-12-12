@@ -8,8 +8,8 @@ ES.utils = (function () {
 
   // Fuente de verdad de la versión. Tiene que coincidir con CACHE en sw.js
   // y con data-build en index.html (si no, el móvil puede mezclar archivos).
-  const VERSION = '0.1.5';
-  const BUILD_DATE = '2026-12-11';
+  const VERSION = '0.1.6';
+  const BUILD_DATE = '2026-12-12';
 
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function lerp(a, b, t) { return a + (b - a) * t; }
@@ -131,7 +131,17 @@ ES.utils = (function () {
     sound: ['M11 5L6 9H2v6h4l5 4z', 'M15.5 8.5a5 5 0 0 1 0 7', 'M19 5a10 10 0 0 1 0 14'],
     close: ['M6 6l12 12', 'M18 6L6 18'],
     check: ['M5 12l5 5 9-10'],
-    crown: ['M3 18h18', 'M3 18l2-11 5 5 2-7 2 7 5-5 2 11']
+    crown: ['M3 18h18', 'M3 18l2-11 5 5 2-7 2 7 5-5 2 11'],
+    fist: ['M6 10.5a2 2 0 0 1 2-2h8.5a2 2 0 0 1 2 2V15a5.5 5.5 0 0 1-5.5 5.5H11A5 5 0 0 1 6 15.5z', 'M10 8.5v3.5', 'M13.5 8.5v3.5', 'M6 13.5h3.5a1.8 1.8 0 0 0 0-3.6H8'],
+    slashes: ['M5 20L20 5', 'M4 13l9-9', 'M11 20l9-9'],
+    flask: ['M9 3h6', 'M10 3v5.5L5 18.5A2 2 0 0 0 6.8 21.5h10.4a2 2 0 0 0 1.8-3L14 8.5V3', 'M7.5 15h9'],
+    bag: ['M5 8h14l-1.2 13H6.2z', 'M9 8V6.5a3 3 0 0 1 6 0V8'],
+    auto: ['M4.5 12a7.5 7.5 0 0 1 13-5.1', 'M18 3.5v4h-4', 'M19.5 12a7.5 7.5 0 0 1-13 5.1', 'M6 20.5v-4h4'],
+    medal: ['M8 3l4 6 4-6', 'M12 21a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11z', 'M12 13.5v4'],
+    music: ['M9 18V5.5l11-2V16', 'M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0z', 'M20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z'],
+    armor: ['M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z', 'M12 7v10'],
+    ring: ['M12 21a6 6 0 1 0 0-12 6 6 0 0 0 0 12z', 'M9.5 9.5L12 4l2.5 5.5'],
+    amulet: ['M6 3c0 5 2.7 8 6 8s6-3 6-8', 'M12 11v2', 'M12 21l-3-4 3-4 3 4z']
   };
 
   function $(id) { return document.getElementById(id); }

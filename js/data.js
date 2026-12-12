@@ -350,25 +350,116 @@ ES.data = (function () {
   const HUNTER_ORDER = ['joohee', 'jinho', 'yoonho', 'jongin', 'haein'];
 
   /* ---------- Armas de Jinwoo ----------
-     dmg: multiplica su daño · poison: daño extra repartido en 3 s · chain: probabilidad de rayo */
+     Todas son cuerpo a cuerpo (las de distancia llegarán más adelante). Como en la
+     serie: empieza a puñetazos, luego una daga y después las armas de los jefes.
+     dmg: multiplica su daño · spd: multiplica el tiempo entre golpes (menos = más rápido)
+     reach: alcance del golpe · blades: dagas que se dibujan (0 = puños, 2 = una en cada mano)
+     poison: daño extra repartido en 3 s · chain: probabilidad de rayo · pierce: parte de la armadura que atraviesa
+     open: cómo se consigue (gate: Puerta despejada · floor: piso del castillo · shop: se compra en la Tienda) */
   const WEAPONS = {
-    daga: { name: 'Dagas de acero', desc: 'Las dagas de siempre. Sin efectos.', dmg: 1, edge: '#62d3ff' },
+    punos: {
+      name: 'Puños', desc: 'Sin arma: golpes rápidos pero flojos y muy cortos. Así empezó Jinwoo.',
+      dmg: 0.72, spd: 0.8, reach: 8, blades: 0, edge: '#c9d3e6', icon: 'fist'
+    },
+    daga: {
+      name: 'Daga de acero', desc: 'Una daga corriente de cazador. Golpea bastante más fuerte que los puños.',
+      dmg: 1, reach: 12, blades: 1, edge: '#62d3ff', open: { gate: 1 }, src: 'Despeja la Puerta 1: el jefe goblin la suelta'
+    },
     kasaka: {
       name: 'Colmillo de Kasaka', desc: '+15 % de daño. Cada golpe envenena: un 30 % más de daño durante 3 s.',
-      dmg: 1.15, poison: 0.3, edge: '#3dffb5', src: 'Vence a Kasaka en su Guarida (Puerta especial)'
+      dmg: 1.15, poison: 0.3, reach: 12, blades: 1, edge: '#3dffb5', open: { gate: 12 }, src: 'Vence a Kasaka en su Guarida (Puerta especial)'
+    },
+    matacaballeros: {
+      name: 'Matacaballeros', desc: '+40 % de daño y atraviesa la mitad de la armadura de los enemigos.',
+      dmg: 1.4, pierce: 0.5, reach: 13, blades: 1, edge: '#e8eef8', open: { shop: true }, price: 2200, req: 3,
+      src: 'Se compra en la Tienda del Sistema (tras despejar la Puerta 3)'
+    },
+    baruka: {
+      name: 'Daga de Baruka', desc: '+45 % de daño y golpes un 12 % más rápidos.',
+      dmg: 1.45, spd: 0.88, reach: 12, blades: 1, edge: '#b3e5ff', open: { gate: 7 }, src: 'Vence a Baruka en la Puerta Roja: la tundra (Puerta 7)'
     },
     baran: {
-      name: 'Dagas del Rey Demonio', desc: '+35 % de daño. Uno de cada cuatro golpes suelta un rayo que salta a 2 enemigos cercanos.',
-      dmg: 1.35, chain: 0.25, edge: '#9fd8ff', src: 'Vence a Baran en el piso 20 del Castillo del Demonio'
+      name: 'Dagas del Rey Demonio', desc: '+60 % de daño, una en cada mano. Uno de cada cuatro golpes suelta un rayo que salta a 2 enemigos cercanos.',
+      dmg: 1.6, chain: 0.25, reach: 13, blades: 2, edge: '#9fd8ff', open: { floor: 20 }, src: 'Vence a Baran en el piso 20 del Castillo del Demonio'
     }
   };
-  const WEAPON_ORDER = ['daga', 'kasaka', 'baran'];
+  const WEAPON_ORDER = ['punos', 'daga', 'kasaka', 'matacaballeros', 'baruka', 'baran'];
 
-  /* ---------- Habilidades del cazador (solo recarga, sin coste) ---------- */
+  /* ---------- Tienda del Sistema ----------
+     Pociones: se gastan en batalla (botones arriba a la izquierda), como mucho
+     `perBattle` de cada una por batalla y con `cd` segundos entre una y otra.
+     Equipo: una pieza por hueco; se compra una vez y se cambia cuando quieras.
+     req: Puerta que hay que haber despejado para que salga a la venta.
+     bonus: hp (vida) · hpPct · dmg · crit · cd (recargas) · mana · raise · gold · base · beast · boss */
+  const POTIONS = {
+    vida: { name: 'Poción de vida', desc: 'Cura al instante el 40 % de la vida de Jinwoo.', price: 60, max: 9, perBattle: 3, cd: 8, color: '#ff4d6d', key: 'Z' },
+    mana: { name: 'Poción de maná', desc: '+40 de maná al instante para invocar sombras.', price: 90, max: 9, perBattle: 3, cd: 8, color: '#40b8ff', key: 'X' }
+  };
+  const POTION_ORDER = ['vida', 'mana'];
+  const EQUIP_SLOTS = ['cuerpo', 'anillo', 'colgante'];
+  const SLOT_NAMES = { cuerpo: 'Armadura', anillo: 'Anillo', colgante: 'Colgante' };
+  const SLOT_ICONS = { cuerpo: 'armor', anillo: 'ring', colgante: 'amulet' };
+  const GEAR = {
+    chaleco:      { slot: 'cuerpo', name: 'Chaleco de cazador', desc: '+40 de vida y −3 % de daño recibido.', price: 250, req: 1, bonus: { hp: 40, armor: 0.03 } },
+    escamas:      { slot: 'cuerpo', name: 'Cota de escamas', desc: '+110 de vida y −6 % de daño recibido.', price: 1400, req: 4, bonus: { hp: 110, armor: 0.06 } },
+    caballero:    { slot: 'cuerpo', name: 'Armadura de caballero negro', desc: '+240 de vida, otro 5 % más y −10 % de daño recibido.', price: 5200, req: 8, bonus: { hp: 240, hpPct: 0.05, armor: 0.1 } },
+    anillo_fuerza: { slot: 'anillo', name: 'Anillo de fuerza', desc: '+8 % de daño.', price: 450, req: 2, bonus: { dmg: 0.08 } },
+    anillo_rubi:  { slot: 'anillo', name: 'Anillo de rubí rojo', desc: '+16 % de daño.', price: 2600, req: 6, bonus: { dmg: 0.16 } },
+    anillo_abismo: { slot: 'anillo', name: 'Anillo del abismo', desc: '+25 % de daño y +4 % de crítico.', price: 7500, req: 9, bonus: { dmg: 0.25, crit: 0.04 } },
+    colgante_cristal: { slot: 'colgante', name: 'Colgante de cristal', desc: '+12 % de maná por segundo.', price: 600, req: 3, bonus: { mana: 0.12 } },
+    colgante_arena: { slot: 'colgante', name: 'Colgante de arena negra', desc: '−10 % de tiempo de recarga de las habilidades.', price: 3000, req: 7, bonus: { cd: 0.1 } },
+    colgante_rey: { slot: 'colgante', name: 'Colgante del Rey', desc: '+20 % de maná por segundo y −8 % de recargas.', price: 8000, req: 10, bonus: { mana: 0.2, cd: 0.08 } }
+  };
+  const GEAR_ORDER = ['chaleco', 'escamas', 'caballero', 'anillo_fuerza', 'anillo_rubi', 'anillo_abismo', 'colgante_cristal', 'colgante_arena', 'colgante_rey'];
+
+  /* ---------- Logros y títulos ----------
+     Cada logro da un título. En la Ventana de estado se lleva puesto uno y da su
+     ventaja. stat(s): progreso a partir de la partida guardada; goal: la cifra. */
+  function huntSum(s, list) { return list.reduce(function (n, k) { return n + ((s.hunt && s.hunt[k]) || 0); }, 0); }
+  function clearedGate(s, id) { const r = s.levels && s.levels[id]; return !!(r && r.clears > 0); }
+  const TITLES = {
+    jugador:    { name: 'El Jugador', goal: 1, how: 'Despeja la Puerta 1', perk: '+5 % de oro', bonus: { gold: 0.05 },
+      stat: function (s) { return clearedGate(s, 1) ? 1 : 0; } },
+    lobos:      { name: 'Cazador de lobos', goal: 150, how: 'Abate lobos', perk: '+12 % de daño contra bestias', bonus: { beast: 0.12 },
+      stat: function (s) { return huntSum(s, ['lobo', 'lobo_alfa']); } },
+    adversidad: { name: 'El que superó la adversidad', goal: 1, how: 'Supera la Zona de penalización', perk: '+8 % de vida', bonus: { hpPct: 0.08 },
+      stat: function (s) { return s.stats.penalties || 0; } },
+    constancia: { name: 'Constancia del Jugador', goal: 7, how: 'Completa misiones diarias', perk: '−6 % de recargas', bonus: { cd: 0.06 },
+      stat: function (s) { return s.stats.dailies || 0; } },
+    general:    { name: 'General de las sombras', goal: 1000, how: 'Invoca sombras', perk: '+8 % de maná por segundo', bonus: { mana: 0.08 },
+      stat: function (s) { return s.stats.summons || 0; } },
+    alzador:    { name: 'El que alza a los caídos', goal: 300, how: 'Alza sombras con ¡Levántate!', perk: '+1 sombra con ¡Levántate!', bonus: { raise: 1 },
+      stat: function (s) { return s.stats.raised || 0; } },
+    demonios:   { name: 'Cazador de demonios', goal: 400, how: 'Abate demonios del castillo', perk: '+8 % de daño', bonus: { dmg: 0.08 },
+      stat: function (s) { return huntSum(s, ['demonio', 'brujo', 'sabueso', 'demonio_noble']); } },
+    jefes:      { name: 'Verdugo de jefes', goal: 30, how: 'Vence a jefes', perk: '+15 % de daño contra jefes', bonus: { boss: 0.15 },
+      stat: function (s) { return s.stats.bosses || 0; } },
+    castillo:   { name: 'Señor del castillo', goal: 15, how: 'Llega al piso 15 del Castillo del Demonio', perk: '+15 % de vida de la Barrera', bonus: { base: 0.15 },
+      stat: function (s) { return (s.castle && s.castle.best) || 0; } },
+    hormigas:   { name: 'Exterminador', goal: 600, how: 'Abate hormigas', perk: '+4 % de crítico', bonus: { crit: 0.04 },
+      stat: function (s) { return huntSum(s, ['hormiga']); } }
+  };
+  const TITLE_ORDER = ['jugador', 'lobos', 'adversidad', 'constancia', 'general', 'alzador', 'demonios', 'jefes', 'castillo', 'hormigas'];
+
+  /** Ventajas del equipo y del título que lleva puestos la partida `save`. */
+  const NO_MODS = { hp: 0, hpPct: 0, armor: 0, dmg: 0, crit: 0, cd: 0, mana: 0, raise: 0, gold: 0, base: 0, beast: 0, boss: 0 };
+  function saveMods(save) {
+    const m = Object.assign({}, NO_MODS);
+    const add = function (b) { if (b) for (const k in b) if (k in m) m[k] += b[k]; };
+    const eq = save && save.shop && save.shop.equip;
+    if (eq) EQUIP_SLOTS.forEach(function (sl) { const it = GEAR[eq[sl]]; if (it) add(it.bonus); });
+    const t = save && save.titles && TITLES[save.titles.on];
+    if (t) add(t.bonus);
+    return m;
+  }
+
+  /* ---------- Habilidades del cazador (solo recarga, sin coste) ----------
+     Por ahora todas son de corta distancia: Jinwoo no hace daño a distancia.
+     (El id «dagas» se conserva para no romper las partidas guardadas.) */
   const SKILLS = {
     dagas: {
-      name: 'Tormenta de dagas', icon: 'daggers', cd: 8,
-      desc: 'Lanza una ráfaga de dagas: 220 % de tu daño a todo lo que haya delante, hasta media pantalla.'
+      name: 'Mutilación', icon: 'slashes', cd: 7,
+      desc: 'Ráfaga de 5 golpes a lo que tengas justo delante: 70 % de tu daño cada uno (350 % en total), hasta 3 enemigos.'
     },
     embestida: {
       name: 'Embestida', icon: 'dash', cd: 6,
@@ -388,7 +479,7 @@ ES.data = (function () {
     },
     autoridad: {
       name: 'Autoridad del Gobernante', icon: 'hand', cd: 22,
-      desc: 'Una fuerza invisible empuja hacia atrás a todos los enemigos de delante y les hace 150 % de daño.'
+      desc: 'Una fuerza invisible empuja hacia atrás a los enemigos que tienes cerca, delante, y les hace 150 % de daño.'
     }
   };
   const SKILL_ORDER = ['dagas', 'embestida', 'levantate', 'sed', 'intercambio', 'autoridad'];
@@ -417,8 +508,8 @@ ES.data = (function () {
      Los cazadores aliados se desbloquean con la Puerta que dice HUNTERS[id].gate. */
   const LEVELS = [
     { id: 1, rank: 'E', name: 'Cueva de los goblins', theme: 'cave', waves: 3, budget: 8, growth: 1.4, mult: 1,
-      pool: [['goblin', 5], ['goblin_arq', 1]], boss: 'jefe_goblin', reward: 60, unlock: { unit: 'arquero' },
-      desc: 'Una Puerta de rango E. Perfecta para empezar a cazar.' },
+      pool: [['goblin', 5], ['goblin_arq', 1]], boss: 'jefe_goblin', reward: 60, unlock: { unit: 'arquero', weapon: 'daga' },
+      desc: 'Una Puerta de rango E. Perfecta para empezar a cazar. Jinwoo entra a puñetazos: el jefe goblin lleva una daga.' },
     { id: 2, rank: 'E', name: 'Guarida de lobos', theme: 'forest', waves: 4, budget: 10, growth: 1.35, mult: 1.05,
       pool: [['goblin', 4], ['goblin_arq', 2], ['lobo', 3]], boss: 'lobo_alfa', reward: 80, unlock: { unit: 'lancero' },
       desc: 'Lobos de colmillo de acero. Rápidos: no dejes que lleguen a la Barrera.' },
@@ -442,8 +533,8 @@ ES.data = (function () {
       pool: [['demonio', 3], ['brujo', 1.5], ['sabueso', 2]], boss: 'guiverno', reward: 300, extract: 'kaisel',
       desc: 'Una Puerta especial. Sobre las murallas vuela un guiverno que caza a tus arqueros: solo baja para morder. Protege la retaguardia. Al despejarla se abren los pisos del castillo.' },
     { id: 7, rank: 'B', name: 'Puerta Roja: la tundra', theme: 'ice', red: true, waves: 5, budget: 27, growth: 1.22, mult: 1.5,
-      pool: [['elfo_hielo', 2], ['oso_hielo', 1], ['lobo', 3]], boss: 'jefe_elfo', reward: 320, unlock: { skill: 'intercambio' },
-      desc: 'Una Puerta Roja: no hay salida hasta acabar con todo. Elfos con arcos de hielo.' },
+      pool: [['elfo_hielo', 2], ['oso_hielo', 1], ['lobo', 3]], boss: 'jefe_elfo', reward: 320, unlock: { skill: 'intercambio', weapon: 'baruka' },
+      desc: 'Una Puerta Roja: no hay salida hasta acabar con todo. Elfos con arcos de hielo. Baruka guarda una daga muy rápida.' },
     { id: 8, rank: 'B', name: 'Puerta Roja: la guarida', theme: 'ice', red: true, waves: 6, budget: 28, growth: 1.2, mult: 1.45,
       pool: [['oso_hielo', 1.5], ['elfo_hielo', 2], ['lobo', 2]], boss: 'oso_colosal', reward: 400, extract: 'tank',
       desc: 'El rugido de algo enorme hace temblar el hielo.' },
@@ -472,7 +563,7 @@ ES.data = (function () {
   /* ---------- Cazador ---------- */
   const HERO = {
     name: 'Jinwoo',
-    // Dibujo propio en render.js (drawJinwoo): pelo en punta, abrigo largo, dos dagas, ojo con estela.
+    // Dibujo propio en render.js (drawJinwoo): pelo en punta, abrigo largo, ojo con estela y el arma que lleve.
     art: { body: 'jinwoo', skin: '#f2dcc8', cloth: '#181c2c', eye: '#4fc8ff', height: 1.15 },
     pointsPerLevel: 3,
     statNames: {
@@ -495,35 +586,42 @@ ES.data = (function () {
   };
   function heroLook(cls) { return cls === 'Monarca de las Sombras' ? 'monarca' : cls ? 'nigro' : 'e'; }
   const heroArtCache = {};
-  /** Dibujo de Jinwoo con su aspecto actual (clase) y el filo de su arma. Siempre el mismo objeto por combinación. */
+  /** Dibujo de Jinwoo con su aspecto actual (clase) y su arma. Siempre el mismo objeto por combinación. */
   function heroArt(hero, weaponId) {
     const look = heroLook(hero && hero.cls);
-    const w = WEAPONS[weaponId] ? weaponId : 'daga';
+    const w = WEAPONS[weaponId] ? weaponId : 'punos';
     const key = look + '|' + w;
-    if (!heroArtCache[key]) heroArtCache[key] = Object.assign({}, HERO.art, LOOKS[look], { look: look, edge: WEAPONS[w].edge, blade: w });
+    if (!heroArtCache[key]) heroArtCache[key] = Object.assign({}, HERO.art, LOOKS[look], { look: look, edge: WEAPONS[w].edge, blade: w, blades: WEAPONS[w].blades });
     return heroArtCache[key];
   }
 
   /** XP para pasar del nivel lv al siguiente. */
   function xpNeed(lv) { return Math.round(40 * Math.pow(lv, 1.45) + 20); }
 
-  /** Estadísticas derivadas del cazador a partir de su nivel, sus puntos y su arma. */
-  function heroStats(h, weaponId) {
-    const s = h.stats, lv = h.level;
+  /**
+   * Estadísticas derivadas del cazador a partir de su nivel, sus puntos, su arma
+   * y las ventajas de su equipo y su título (`mods`, ver saveMods).
+   */
+  function heroStats(h, weaponId, mods) {
+    const s = h.stats, lv = h.level, m = mods || NO_MODS;
     const over = function (k) { return Math.max(0, s[k] - 10); };
-    const wm = (WEAPONS[weaponId] || WEAPONS.daga).dmg;
+    const w = WEAPONS[weaponId] || WEAPONS.punos;
     return {
-      maxHp: Math.round(140 + s.vit * 12 + lv * 8),
+      maxHp: Math.round((140 + s.vit * 12 + lv * 8 + m.hp) * (1 + m.hpPct)),
       regen: 0.02 + s.vit * 0.001,                 // fracción de vida por segundo fuera de combate
-      dmg: (6 + s.str * 1.1 + lv * 0.6) * wm,
-      atkInt: 0.7 / (1 + over('agi') * 0.025),
+      armor: 0.15 + m.armor,                       // pelea en primera línea: recibe menos daño
+      dmg: (6 + s.str * 1.1 + lv * 0.6) * w.dmg * (1 + m.dmg),
+      atkInt: 0.7 * (w.spd || 1) / (1 + over('agi') * 0.025),
+      reach: w.reach || 12,
+      pierce: w.pierce || 0,
       speed: 100 + s.agi * 2,
-      crit: Math.min(0.6, 0.05 + over('per') * 0.01),
+      crit: Math.min(0.6, 0.05 + over('per') * 0.01 + m.crit),
       critMult: 1.8,
       pickup: 34 + over('per') * 2,
-      cdMult: Math.max(0.6, 1 - over('int') * 0.01),
-      manaMult: 1 + over('int') * 0.015,
-      raiseMax: 2 + Math.floor(s.int / 8)
+      cdMult: Math.max(0.55, (1 - over('int') * 0.01) * (1 - m.cd)),
+      manaMult: (1 + over('int') * 0.015) * (1 + m.mana),
+      raiseMax: 2 + Math.floor(s.int / 8) + m.raise,
+      gold: m.gold, base: m.base, vsBeast: m.beast, vsBoss: m.boss
     };
   }
 
@@ -655,6 +753,19 @@ ES.data = (function () {
      debe coincidir con VERSION de utils.js (si no, la consola avisa). */
   const CHANGELOG = [
     {
+      v: '0.1.6', date: '2026-12-12', title: 'Puños, Tienda, títulos y música',
+      items: [
+        'Jinwoo pelea solo cuerpo a cuerpo y, como en la serie, empieza a puñetazos. Al despejar la Puerta 1 consigue una daga; después, el Colmillo de Kasaka, el Matacaballeros (Tienda), la Daga de Baruka (Puerta 7) y las Dagas del Rey Demonio (piso 20).',
+        'Cada tercer golpe es un remate más fuerte y, por pelear en primera línea, Jinwoo recibe un 15 % menos de daño. «Tormenta de dagas» pasa a ser «Mutilación»: 5 golpes rapidísimos a lo que tengas justo delante. La «Autoridad del Gobernante» ahora solo alcanza de cerca.',
+        'Tienda del Sistema (pantalla de inicio): pociones de vida y de maná para usar en batalla (botones arriba a la izquierda, teclas Z y X, hasta 3 de cada por batalla), el Matacaballeros y equipo: armaduras, anillos y colgantes.',
+        'Invocación automática: el botón AUTO de arriba (tecla T) invoca solas las sombras de tu equipo, por turnos, en cuanto hay maná.',
+        'Logros y títulos en la Ventana de estado: 10 títulos («Cazador de lobos», «El que superó la adversidad», «Cazador de demonios»…). Llevas puesto uno y te da una pequeña ventaja.',
+        'Música generada por el juego: una para los menús y otra para cada tipo de Puerta, más intensa cuando sale el jefe. Se apaga o se baja en Ajustes.',
+        'Cada cazador aliado suena distinto al llamarlo y al atacar. El juego ya está preparado para cambiar cualquier sonido por un archivo propio.',
+        'Si tu partida ya había pasado la Puerta 7, la Daga de Baruka te espera en la Ventana de estado. Los logros que ya cumplías se dan al abrir.'
+      ]
+    },
+    {
       v: '0.1.5', date: '2026-12-11', title: 'Misión diaria y Zona de penalización',
       items: [
         'Misión diaria del Sistema («Prepárate para ser más fuerte»): 3 tareas cada día, como abatir enemigos, invocar sombras, despejar Puertas o subir pisos. Se abre al despejar la Puerta 1.',
@@ -719,6 +830,9 @@ ES.data = (function () {
   return {
     UNITS: UNITS, UNIT_ORDER: UNIT_ORDER, ENEMIES: E, SKILLS: SKILLS, SKILL_ORDER: SKILL_ORDER,
     HUNTERS: HUNTERS, HUNTER_ORDER: HUNTER_ORDER, WEAPONS: WEAPONS, WEAPON_ORDER: WEAPON_ORDER,
+    POTIONS: POTIONS, POTION_ORDER: POTION_ORDER, GEAR: GEAR, GEAR_ORDER: GEAR_ORDER,
+    EQUIP_SLOTS: EQUIP_SLOTS, SLOT_NAMES: SLOT_NAMES, SLOT_ICONS: SLOT_ICONS,
+    TITLES: TITLES, TITLE_ORDER: TITLE_ORDER, saveMods: saveMods,
     THEMES: THEMES, LEVELS: LEVELS, RANK_COLOR: RANK_COLOR, UPGRADES: UPGRADES, UPGRADE_ORDER: UPGRADE_ORDER,
     HERO: HERO, xpNeed: xpNeed, heroStats: heroStats, hunterRank: hunterRank, heroLook: heroLook, heroArt: heroArt,
     unitMult: unitMult, unitUpgradeCost: unitUpgradeCost, upgradeCost: upgradeCost,

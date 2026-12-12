@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es" data-build="0.1.5">
+<html lang="es" data-build="0.1.6">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
@@ -32,6 +32,7 @@
           <button class="btn btn--daily" type="button" data-go="daily" id="dailyBtn" hidden>Misión diaria <span class="badge" id="dailyBadge" hidden></span></button>
           <button class="btn" type="button" data-go="hero">Ventana de estado <span class="badge" id="pointsBadge" hidden></span></button>
           <button class="btn" type="button" data-go="army">Sombras y mejoras</button>
+          <button class="btn" type="button" data-go="shop">Tienda del Sistema</button>
           <button class="btn" type="button" data-go="settings">Ajustes</button>
           <button class="btn btn--ghost" type="button" id="installBtn" hidden>Instalar el juego</button>
         </nav>
@@ -79,6 +80,16 @@
       <div class="scroll"><div id="armyBody"></div></div>
     </section>
 
+    <!-- ========== Tienda del Sistema ========== -->
+    <section class="screen" id="scr-shop">
+      <header class="bar">
+        <button class="iconbtn" type="button" data-back aria-label="Volver"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg></button>
+        <h2>Tienda del Sistema</h2>
+        <span class="bar__gold"><span class="coin" aria-hidden="true"></span><span data-gold></span></span>
+      </header>
+      <div class="scroll"><div class="shop" id="shopBody"></div></div>
+    </section>
+
     <!-- ========== Ajustes ========== -->
     <section class="screen" id="scr-settings">
       <header class="bar">
@@ -119,6 +130,7 @@
             <div class="meter meter--hp"><i id="hudHp"></i></div>
             <div class="hud-label"><span>Barrera</span></div>
             <div class="meter meter--base"><i id="hudBase"></i></div>
+            <div class="hud-items" id="itemBar"></div>
           </div>
           <div class="hud-center">
             <div class="hud-wave" id="hudWave"></div>
@@ -130,6 +142,7 @@
           </div>
           <div class="hud-right">
             <span class="hud-gold"><span class="coin" aria-hidden="true"></span><span id="hudGold"></span></span>
+            <button class="iconbtn iconbtn--auto" type="button" id="btnAuto" aria-label="Invocación automática" aria-pressed="false">AUTO</button>
             <button class="iconbtn" type="button" id="btnSpeed" aria-label="Velocidad">x1</button>
             <button class="iconbtn" type="button" id="btnPause" aria-label="Pausa"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M8 5v14M16 5v14"/></svg></button>
           </div>

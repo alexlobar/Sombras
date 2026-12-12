@@ -4,9 +4,9 @@
 > **mecánicas** de *Army of Darkness: Defense* (Backflip Studios, 2011) y la
 > **ambientación** de *Solo Leveling* (Chugong). No usa arte, música, sonidos ni
 > textos de ninguna de las dos obras: todo el dibujo se genera por código y los
-> sonidos se sintetizan en el propio navegador.
+> sonidos y la música se sintetizan en el propio navegador.
 
-Versión del documento: alpha 0.1.2 (11/12/2026).
+Versión del documento: alpha 0.1.6 (12/12/2026).
 
 ---
 
@@ -31,7 +31,7 @@ de Android en APKPure.
 | Mecánica del original | Cómo la hemos traído |
 |---|---|
 | Un solo carril horizontal, castillo a la izquierda y enemigos desde la derecha | Igual: Barrera a la izquierda, Puerta a la derecha, mundo de 1600 px con cámara que sigue al cazador |
-| El héroe (Ash) se mueve manteniendo pulsado izquierda/derecha y ataca solo | Jinwoo: botones ◀ ▶ (o mantener el dedo en el campo), ataca solo cuerpo a cuerpo y lanza dagas a distancia |
+| El héroe (Ash) se mueve manteniendo pulsado izquierda/derecha y ataca solo | Jinwoo: botones ◀ ▶ (o mantener el dedo en el campo) y ataca solo, **siempre cuerpo a cuerpo** (desde la 0.1.6 no hace daño a distancia) |
 | El héroe tiene que pasar por encima del botín para recogerlo (riesgo/recompensa) | Oro y maná caen al suelo y Jinwoo los recoge al pisarlos; desaparecen a los 14 s |
 | Si muere el héroe, pierdes | Igual. Para compensar, se cura solo si pasa 3 s sin recibir daño |
 | Recurso de invocación que se recarga solo + bonus que sueltan los enemigos | **Maná**: sube por segundo y algunos enemigos sueltan cristales |
@@ -102,12 +102,16 @@ Todos los números están en `js/data.js` para poder equilibrar sin tocar la ló
 
 | Habilidad | Recarga | Efecto | Se consigue |
 |---|---|---|---|
-| Tormenta de dagas | 8 s | Ráfaga de dagas: 220 % de daño a todo lo de delante | Inicio |
+| Mutilación | 7 s | 5 golpes rapidísimos a lo que tiene justo delante: 70 % cada uno, hasta 3 enemigos. Si no hay nadie cerca, no se gasta | Inicio |
 | Embestida | 6 s | Salto hacia delante atravesando enemigos (160 %), invulnerable | Inicio |
 | ¡Levántate! | 14 s | Alza cadáveres cercanos como sombras | Puerta 3 |
 | Sed de sangre | 18 s | Enemigos cercanos más lentos y vulnerables | Puerta 5 |
 | Intercambio de sombras | 25 s | Jinwoo vuelve a la Barrera y se cura un 25 % | Puerta 7 |
-| Autoridad del Gobernante | 22 s | Onda que daña y empuja todo lo de delante | Puerta 9 |
+| Autoridad del Gobernante | 22 s | Empuja y daña (150 %) a lo que tiene cerca, delante (210 px; antes 420) | Puerta 9 |
+
+Hasta la 0.1.5 la primera habilidad era «Tormenta de dagas» (dagas lanzadas a
+distancia). En la 0.1.6 pasa a ser Mutilación, cuerpo a cuerpo; en la partida
+guardada conserva el id `dagas` para no romper nada.
 
 ### Cazadores aliados (se lleva 1)
 
@@ -124,15 +128,97 @@ pocos segundos de empezar.
 | Choi Jong-In (fuego) | 10 s | 60 s | Bolas de fuego sobre los grupos; alcanza a los voladores | Puerta 7 |
 | Cha Hae-In (espada) | 10 s | 60 s | Corre al frente y barre a los enemigos en área | Puerta 9 |
 
-### Armas de Jinwoo
+### Armas de Jinwoo (0.1.6)
 
-| Arma | Efecto | Se consigue |
-|---|---|---|
-| Dagas de acero | Sin efectos | Inicio |
-| Colmillo de Kasaka | +15 % de daño; veneno: 30 % más durante 3 s | Vencer a Kasaka |
-| Dagas del Rey Demonio | +35 % de daño; uno de cada cuatro golpes salta en rayo a 2 enemigos cercanos | Vencer a Baran (piso 20) |
+Como en la serie, Jinwoo empieza **a puñetazos** y consigue su primera daga al
+despejar la Puerta 1. Todas las armas son de cuerpo a cuerpo; las de distancia
+quedan para más adelante. El daño es relativo a la daga de acero (100 %).
+
+| Arma | Daño | Efecto | Se consigue |
+|---|---|---|---|
+| Puños | 72 % | Golpes un 20 % más rápidos pero muy cortos (alcance 8) | Inicio |
+| Daga de acero | 100 % | Sin efectos | Puerta 1 (la suelta el jefe goblin) |
+| Colmillo de Kasaka | 115 % | Veneno: 30 % más durante 3 s | Vencer a Kasaka |
+| Matacaballeros | 140 % | Atraviesa la mitad de la armadura | Tienda (2200 de oro, tras la Puerta 3) |
+| Daga de Baruka | 145 % | Golpes un 12 % más rápidos | Vencer a Baruka (Puerta 7) |
+| Dagas del Rey Demonio | 160 % | Una en cada mano; 1 de cada 4 golpes salta en rayo a 2 enemigos | Vencer a Baran (piso 20) |
+
+- **Remate**: cada tercer golpe seguido hace un 60 % más y empuja un poco.
+- **Defensa**: Jinwoo pelea en primera línea y recibe un 15 % menos de daño
+  (más lo que den las armaduras de la Tienda).
+- El dibujo cambia con el arma: guardia de boxeo con los puños, una daga en la
+  mano delantera (y directos con la otra) o una daga en cada mano.
 
 Al conseguir un arma mejor se equipa sola; se cambia en la Ventana de estado.
+
+### Tienda del Sistema (0.1.6)
+
+En la pantalla de inicio. Las cosas que no se pueden comprar aún dicen qué
+Puerta hay que despejar.
+
+- **Pociones** (como mucho 9 guardadas y 3 de cada por batalla, 8 s entre una y
+  otra): vida (60 de oro, cura el 40 %, tecla Z) y maná (90 de oro, +40 de maná,
+  tecla X). En batalla salen arriba a la izquierda, bajo las barras.
+- **Armas**: el Matacaballeros.
+- **Equipo** (una pieza de cada tipo puesta):
+
+| Pieza | Efecto | Precio | Tras la Puerta |
+|---|---|---|---|
+| Chaleco de cazador | +40 de vida, −3 % de daño recibido | 250 | 1 |
+| Cota de escamas | +110 de vida, −6 % de daño recibido | 1400 | 4 |
+| Armadura de caballero negro | +240 de vida y otro 5 %, −10 % de daño recibido | 5200 | 8 |
+| Anillo de fuerza | +8 % de daño | 450 | 2 |
+| Anillo de rubí rojo | +16 % de daño | 2600 | 6 |
+| Anillo del abismo | +25 % de daño, +4 % de crítico | 7500 | 9 |
+| Colgante de cristal | +12 % de maná por segundo | 600 | 3 |
+| Colgante de arena negra | −10 % de recargas | 3000 | 7 |
+| Colgante del Rey | +20 % de maná, −8 % de recargas | 8000 | 10 |
+
+### Invocación automática (0.1.6)
+
+Botón **AUTO** arriba a la derecha (tecla T); se queda guardado para la
+siguiente batalla. Invoca por turnos las sombras del equipo en cuanto hay maná
+para la que toca, salta las únicas que ya están en el campo o en recarga y
+respeta el máximo de 30. Las habilidades, el cazador y las pociones siguen
+siendo cosa tuya.
+
+### Logros y títulos (0.1.6)
+
+Cada logro da un título. En la Ventana de estado se lleva **uno puesto** y da su
+ventaja. Los que no tienes salen como «???» con la pista y el progreso.
+
+| Título | Logro | Ventaja |
+|---|---|---|
+| El Jugador | Despejar la Puerta 1 | +5 % de oro |
+| Cazador de lobos | Abatir 150 lobos | +12 % de daño contra bestias |
+| El que superó la adversidad | Superar la Zona de penalización | +8 % de vida |
+| Constancia del Jugador | Completar 7 misiones diarias | −6 % de recargas |
+| General de las sombras | Invocar 1000 sombras | +8 % de maná por segundo |
+| El que alza a los caídos | Alzar 300 sombras con ¡Levántate! | +1 sombra con ¡Levántate! |
+| Cazador de demonios | Abatir 400 demonios del castillo | +8 % de daño |
+| Verdugo de jefes | Vencer 30 jefes | +15 % de daño contra jefes |
+| Señor del castillo | Llegar al piso 15 del Castillo del Demonio | +15 % de vida de la Barrera |
+| Exterminador | Abatir 600 hormigas | +4 % de crítico |
+
+Los contadores de jefes, invocaciones, misiones y Zonas superadas empiezan en
+0.1.6; los de bajas por tipo vienen de antes, así que una partida avanzada
+recibe al abrir los títulos que ya cumple.
+
+### Música y sonido (0.1.6)
+
+- **Música generada** (Web Audio, sin archivos): una para los menús y otra por
+  tipo de Puerta (cueva, bosque, templo, campamento, hielo, colmena, castillo,
+  guarida, Cartenon y desierto), cada una con su tempo, escala, acordes, bajo,
+  batería y detalles (gotas, viento, gong, tambores de guerra). La melodía se
+  sortea al empezar y cambia cada 16 compases. Al salir el jefe se añade una
+  capa más intensa; en pausa baja y al acabar se apaga para la fanfarria.
+- Ajustes: efectos, música y volumen de la música por separado.
+- Cada cazador aliado tiene su llamada (campanillas de Joo-Hee, golpe metálico
+  de Jinho, rugido de Yoonho, llamarada de Jong-In, hoja de Hae-In) y el sonido
+  de sus golpes.
+- **Sonidos propios**: en `js/audio.js`, el bloque `FILES` permite cambiar
+  cualquier efecto o música por un archivo de la carpeta `sonidos/` (ver
+  README). Si falta el archivo, suena el generado.
 
 ### Puertas especiales y pisos
 
@@ -224,12 +310,22 @@ siempre hacia el segundo 110 (9 de 50). Se rebajó la fuerza de los ciempiés
 de cada 4 intentos y casi todos los fallos llegan en los últimos 10 segundos.
 Lo que tumba al bot es siempre que cae Jinwoo, nunca la Barrera.
 
+En la 0.1.6 (Jinwoo solo cuerpo a cuerpo, empezando a puñetazos) el bot se
+cambió para pelear en primera línea y retirarse con poca vida. Sin defensa,
+caía demasiado contra los jefes, así que Jinwoo recibe un 15 % menos de daño.
+Con eso, en 6 campañas completas (con y sin AUTO, con y sin pociones) la
+Puerta 1 sale siempre a la primera a puñetazos (acaba con un 55–75 % de vida)
+y la campaña entera pide 14–22 intentos para 13 Puertas. Casi todas las caídas
+son contra jefes: la reina hormiga (Puerta 9) ataca de lejos y el rey hormiga
+(Puerta 10) pega muy rápido. Ahí toca retirarse a tiempo o beber pociones.
+
 ## 5. Técnica
 
 - HTML + CSS + JavaScript sin librerías ni compilación, como el resto de apps.
 - Lienzo (`canvas`) con simulación a paso fijo de 1/60 s; arte vectorial
   dibujado por código (siluetas, ojos brillantes, fondos con paralaje).
-- Sonido sintetizado con Web Audio (sin archivos).
+- Sonido y música sintetizados con Web Audio (sin archivos; se pueden cambiar
+  por archivos propios con el bloque `FILES` de `js/audio.js`).
 - Partida en `localStorage` (clave `ejercito-sombras.v1`), copia de seguridad
   exportable/importable.
 - PWA con service worker (funciona sin conexión), pantalla completa y
@@ -249,17 +345,20 @@ Lo que tumba al bot es siempre que cae Jinwoo, nunca la Barrera.
 - [x] Apartado «Novedades» con el historial de versiones y aviso de versión
       nueva (0.1.4).
 - [x] Misión diaria del Sistema y Zona de penalización con ciempiés (0.1.5).
+- [x] Jinwoo solo cuerpo a cuerpo (puños → daga → resto), Tienda del Sistema
+      con pociones y equipo, invocación automática, logros y títulos, música
+      generada y sonido propio de cada cazador (0.1.6).
 - [x] Copia de seguridad y modo pruebas (+500 oro, +1 nivel, desbloquear todo,
       abrir la Zona de penalización).
 - [ ] Jugarla en el móvil y apuntar: dificultad, controles, tamaño de botones,
       rendimiento, cosas que no se entienden.
 
 ### Beta
-- Más sombras (p. ej. Bellion) y más enemigos voladores.
-- Más equipo para Jinwoo (hoy solo armas) y una tienda.
-- Arte mejor: sprites dibujados a mano o recursos con licencia libre (CC0), nunca
-  arte sacado del anime ni del juego original.
-- Música generada o con licencia libre.
+- Más sombras (p. ej. Bellion), más personajes y más enemigos voladores.
+- Armas a distancia para Jinwoo.
+- Personajes más realistas: sprites dibujados a mano o recursos con licencia
+  libre (CC0), nunca arte sacado del anime ni del juego original.
+- Tus propios sonidos y músicas (el juego ya está preparado).
 - Ajuste fino de la dificultad con tus notas de la alpha.
 
 ### Más adelante (opcional)

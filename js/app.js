@@ -28,7 +28,7 @@ ES.app = (function () {
      Android vuelve a la pantalla anterior (o pausa la batalla) en
      vez de salir del juego.
      ============================================================ */
-  const PARENT = { map: 'title', prep: 'map', hero: 'title', army: 'title', settings: 'title', news: 'title', daily: 'title' };
+  const PARENT = { map: 'title', prep: 'map', hero: 'title', army: 'title', settings: 'title', news: 'title', daily: 'title', shop: 'title' };
   let guard = false;
   function ensureGuard() {
     if (guard) return;
@@ -46,8 +46,10 @@ ES.app = (function () {
     else if (name === 'army') renderArmy();
     else if (name === 'settings') renderSettings();
     else if (name === 'news') openNews();
+    else if (name === 'shop') renderShop();
     UI.refreshGold();
     UI.show(name);
+    if (name !== 'battle') SFX.music('menu');       // en los menús, la música del Sistema
     if (name !== 'title') ensureGuard();
   }
 
@@ -87,6 +89,12 @@ ES.app = (function () {
       if (S.spendPoint(stat)) { SFX.play('click'); renderHero(); UI.refreshGold(); }
     }, function (id) {
       if (S.setWeapon(id)) { SFX.play('levelup'); UI.toast('Arma equipada: ' + D.WEAPONS[id].name); renderHero(); }
+    }, function (id) {
+      if (!S.setTitle(id)) return;
+      const on = S.get().titles.on === id;
+      SFX.play(on ? 'levelup' : 'click');
+      UI.toast(on ? 'Título puesto: «' + D.TITLES[id].name + '» (' + D.TITLES[id].perk + ')' : 'Te has quitado el título');
+      renderHero();
     });
   }
 
@@ -102,11 +110,44 @@ ES.app = (function () {
     });
   }
 
+  /** Tienda del Sistema: cada compra suena, avisa y vuelve a pintar la tienda. */
+  function shopResult(ok, okMsg, kind, id) {
+    if (ok) { SFX.play('buy'); UI.toast(okMsg); }
+    else {
+      SFX.play('deny');
+      const why = S.canBuy(kind, id);
+      UI.toast(why === 'max' ? 'No caben más' : why === 'req' ? 'Todavía no está a la venta' : 'No tienes oro suficiente', 'warn');
+    }
+    renderShop(); UI.refreshGold();
+  }
+  const SHOP = {
+    buyPotion: function (id) { shopResult(S.buyPotion(id), D.POTIONS[id].name + ': tienes ' + S.get().shop.potions[id], 'potion', id); },
+    buyGear: function (id) {
+      const ok = S.buyGear(id);
+      shopResult(ok, D.GEAR[id].name + (S.get().shop.equip[D.GEAR[id].slot] === id ? ' (puesta)' : ' (comprada)'), 'gear', id);
+    },
+    buyWeapon: function (id) {
+      const ok = S.buyWeapon(id);
+      shopResult(ok, D.WEAPONS[id].name + (S.get().weapon === id ? ' (equipada)' : ' (comprada)'), 'weapon', id);
+    },
+    equipWeapon: function (id) { if (S.setWeapon(id)) { SFX.play('levelup'); UI.toast('Arma equipada: ' + D.WEAPONS[id].name); } renderShop(); },
+    toggleGear: function (id) {
+      if (!S.toggleGear(id)) return;
+      SFX.play('click');
+      const on = S.get().shop.equip[D.GEAR[id].slot] === id;
+      UI.toast(D.GEAR[id].name + (on ? ': puesta' : ': quitada'));
+      renderShop();
+    }
+  };
+  function renderShop() { UI.renderShop(SHOP); }
+
   const ACTIONS = {
     setSetting: function (key, val) {
       S.get().settings[key] = val;
       S.commit('settings');
       if (key === 'sound') SFX.setEnabled(val);
+      else if (key === 'music') { SFX.unlock(); SFX.setMusic(val); }
+      else if (key === 'musicVol') SFX.setMusicVol(val);
     },
     exportSave: exportSave,
     importSave: importSave,
@@ -126,8 +167,9 @@ ES.app = (function () {
         s.levels[L.id] = r;
       });
       s.hero.cls = s.hero.cls || 'Nigromante';
-      // Pisos del castillo hasta el 20 (y con ellos las dagas de Baran)
+      // Pisos del castillo hasta el 20 (y con ellos las dagas de Baran) y las armas de la Tienda
       s.castle.best = Math.max(s.castle.best, 20);
+      D.WEAPON_ORDER.forEach(function (id) { if (D.WEAPONS[id].price) s.shop.own[id] = true; });
       D.UNIT_ORDER.forEach(function (id) {
         if (s.deck.length < D.DECK_SIZE && s.deck.indexOf(id) < 0) s.deck.push(id);
       });
@@ -271,11 +313,15 @@ ES.app = (function () {
     BT.on(onBattleEvent);
     const B = BT.create(levelId, s, {
       addXp: function (n) { const ups = S.addXp(n); S.save(); return ups; },
-      heroStats: function () { return D.heroStats(S.get().hero, S.get().weapon); }
+      heroStats: function () { return S.heroStats(); },
+      usePotion: function (id) { return S.usePotion(id); }
     });
     R.resetScene();
     open('battle');
-    UI.buildHud(B, summon, cast, callAlly);
+    SFX.music(B.L.theme);                            // cada tipo de Puerta tiene su música
+    SFX.musicBoss(false);
+    SFX.musicDuck(false);
+    UI.buildHud(B, summon, cast, callAlly, drink);
     resize();
     speed = s.settings.speed;
     updateSpeedBtn();
@@ -311,6 +357,7 @@ ES.app = (function () {
     running = false;
     paused = false;
     cancelAnimationFrame(raf);
+    SFX.musicDuck(false);
     BT.end();
     if (reloadPending) location.reload();
   }
@@ -364,6 +411,29 @@ ES.app = (function () {
     if (b) UI.flashButton(b);
     SFX.play('deny');
     if (r === 'none') UI.toast('No hay enemigos caídos cerca de Jinwoo');
+    else if (r === 'far') UI.toast('Acércate: no hay enemigos justo delante de Jinwoo');
+  }
+
+  function drink(id) {
+    if (paused) return;
+    const r = BT.usePotion(id);
+    if (r === 'ok') { vibrate(10); return; }
+    const b = UI.potionButton(id);
+    if (b) UI.flashButton(b);
+    SFX.play('deny');
+    if (r === 'full') UI.toast('Jinwoo ya tiene la vida llena');
+    else if (r === 'none') UI.toast('No te quedan pociones de ese tipo en esta batalla');
+  }
+
+  /** Invocación automática: se guarda como ajuste y vale para las siguientes batallas. */
+  function toggleAuto() {
+    const s = S.get();
+    s.settings.auto = !s.settings.auto;
+    S.commit('settings');
+    BT.setAuto(s.settings.auto);
+    UI.setAutoBtn(s.settings.auto);
+    SFX.play('click');
+    UI.toast(s.settings.auto ? 'Invocación automática: las sombras de tu equipo salen solas, por turnos' : 'Invocación automática apagada');
   }
 
   function callAlly() {
@@ -384,6 +454,7 @@ ES.app = (function () {
     } else if (type === 'boss') {
       UI.sysMsg('Ha aparecido el jefe de la Puerta: ' + d.name + '.', 'warn');
       SFX.play('boss');
+      SFX.musicBoss(true);
       vibrate([60, 40, 60]);
     } else if (type === 'bossSkill') {
       UI.sysMsg(d.label, 'warn');
@@ -415,6 +486,7 @@ ES.app = (function () {
   }
 
   function onEnd(r) {
+    SFX.musicStop(1.2);
     setTimeout(function () {
       if (!BT.get() || !running) return;
       SFX.play(r.win ? 'win' : 'lose');
@@ -484,6 +556,10 @@ ES.app = (function () {
     if (r.win && out.first && r.levelId === D.CASTLE_GATE) unlocks.push('Se abren los pisos del Castillo del Demonio: sube todo lo que puedas.');
     if (out.penalty) unlocks.push('Zona de penalización superada: +' + out.points + ' punto de estado.');
     if (out.dailyOpened) unlocks.push('El Sistema te asigna tu primera Misión diaria: mírala en la pantalla de inicio.');
+    out.titles.forEach(function (id) {
+      const T = D.TITLES[id];
+      unlocks.push('Logro: nuevo título «' + T.name + '» (' + T.perk + ')' + (s.titles.on === id ? ', puesto.' : '. Póntelo en la Ventana de estado.'));
+    });
     // Misión diaria: cómo va (o la recompensa si se acaba de completar)
     let daily = null;
     if (out.daily) {
@@ -522,9 +598,10 @@ ES.app = (function () {
 
   function pause() {
     const B = BT.get();
-    if (!running || paused || !B) return;
+    if (!running || paused || !B || B.over) return;
     paused = true;
     BT.setMove(0);
+    SFX.musicDuck(true);
     const actions = [
       UI.btn('Continuar', modalThen(resume), 'btn--primary', 'play'),
       UI.btn('Reiniciar', modalThen(function () { abandon(); startBattle(B.L.id); })),
@@ -538,7 +615,7 @@ ES.app = (function () {
     ], { onClose: runAfterModal(resume) });
   }
 
-  function resume() { paused = false; last = performance.now(); }
+  function resume() { paused = false; last = performance.now(); SFX.musicDuck(false); }
 
   /** Salir a mitad: cuenta como derrota, pero el oro recogido se queda (como en el original). */
   function abandon() {
@@ -556,10 +633,10 @@ ES.app = (function () {
       el('p', { class: 'sys-tag', text: 'SISTEMA' }),
       el('h3', { class: 'win__title', text: 'Has sido elegido como Jugador' }),
       el('ul', { class: 'tips' }, [
-        tip('right', 'Mantén ◀ ▶ (o el dedo sobre el campo) para mover a Jinwoo. Ataca solo.'),
-        tip('army', 'Toca las sombras de abajo para invocarlas. Cuestan maná, que sube solo.'),
+        tip('right', 'Mantén ◀ ▶ (o el dedo sobre el campo) para mover a Jinwoo. Ataca solo, cuerpo a cuerpo: acércalo a los enemigos.'),
+        tip('army', 'Toca las sombras de abajo para invocarlas. Cuestan maná, que sube solo. Con AUTO (arriba) se invocan solas.'),
         tip('gate', 'Los enemigos sueltan oro y cristales de maná: pasa por encima para recogerlos.'),
-        tip('daggers', 'Tus habilidades están a la derecha y se recargan con el tiempo.'),
+        tip('slashes', 'Tus habilidades están a la derecha y se recargan con el tiempo.'),
         tip('lock', 'Si Jinwoo cae o se rompe la Barrera, pierdes. Retírate para curarte.')
       ]),
       el('div', { class: 'win__actions' }, [UI.btn('¡A cazar!', modalThen(null), 'btn--primary')])
@@ -656,6 +733,9 @@ ES.app = (function () {
       else if (ev.code === 'KeyQ' && B.skills[0]) cast(B.skills[0]);
       else if (ev.code === 'KeyE' && B.skills[1]) cast(B.skills[1]);
       else if (ev.code === 'KeyR' && B.allyId) callAlly();
+      else if (ev.code === 'KeyZ') drink('vida');
+      else if (ev.code === 'KeyX') drink('mana');
+      else if (ev.code === 'KeyT') toggleAuto();
       else if (ev.code === 'Space' || ev.code === 'KeyP' || ev.code === 'Escape') {
         ev.preventDefault();
         if (UI.isModalOpen()) { if (paused && running) UI.closeModal(); } else pause();
@@ -682,6 +762,7 @@ ES.app = (function () {
     bindHold(UI.$.btnLeft, 'left');
     bindHold(UI.$.btnRight, 'right');
     UI.$.btnPause.addEventListener('click', function () { pause(); });
+    UI.$.btnAuto.addEventListener('click', function () { if (!paused) toggleAuto(); });
     UI.$.btnSpeed.addEventListener('click', function () {
       speed = speed === 1 ? 2 : 1;
       S.get().settings.speed = speed;
@@ -777,6 +858,8 @@ ES.app = (function () {
     mmCtx = mm.getContext('2d');
     const status = S.load();
     SFX.setEnabled(S.get().settings.sound);
+    SFX.setMusic(S.get().settings.music);
+    SFX.setMusicVol(S.get().settings.musicVol);
     bind();
     listenInstall();
     linkManifest();
@@ -790,6 +873,13 @@ ES.app = (function () {
       UI.toast('Actualizado a la v' + U.VERSION + '. Mira las Novedades en la pantalla de inicio.');
     } else if (S.penaltyId()) {
       UI.toast('Ayer no completaste la misión diaria: hoy te espera la Zona de penalización.', 'warn');
+    }
+    // Títulos ganados al cargar una partida de antes (se avisa un poco después, sin pisar el aviso de arriba)
+    const fresh = S.freshTitles();
+    if (fresh.length) {
+      setTimeout(function () {
+        if (UI.current() !== 'battle') UI.sysMsg('Has conseguido ' + (fresh.length === 1 ? 'un título' : fresh.length + ' títulos') + ' por tus logros. Míralos en la Ventana de estado.');
+      }, 2900);
     }
     checkBuildMatch();
     if (!D.CHANGELOG.length || D.CHANGELOG[0].v !== U.VERSION) console.warn('Novedades: falta la entrada de la v' + U.VERSION + ' en data.js');
