@@ -41,14 +41,15 @@ ES.store = (function () {
       hunter: '',                           // cazador aliado elegido ('' = ninguno)
       weapon: 'punos',                      // arma de Jinwoo (empieza a puñetazos)
       castle: { best: 0 },                  // piso más alto superado del Castillo del Demonio
+      endless: { best: 0, runs: 0 },        // Portal de las oleadas infinitas: mejor oleada y partidas
       // Misión diaria: día (AAAA-MM-DD local), sus 3 tareas, si se completó (y qué dio)
       // y el día en que está abierta la Zona de penalización
       daily: { day: '', tasks: [], done: false, reward: null, penalty: '', penaltyDone: false },
       // Tienda del Sistema: pociones que llevas, lo comprado y el equipo puesto en cada hueco
       shop: { potions: { vida: 0, mana: 0 }, own: {}, equip: { cuerpo: '', anillo: '', colgante: '' } },
       titles: { got: {}, on: '' },          // títulos conseguidos y el que llevas puesto
-      settings: { sound: true, music: true, musicVol: 0.6, vibrate: true, numbers: true, fullscreen: true, speed: 1, auto: false },
-      flags: { tutorial: false, news: '' },
+      settings: { sound: true, music: true, musicVol: 0.6, vibrate: true, numbers: true, fullscreen: true, speed: 1, auto: false, story: true },
+      flags: { tutorial: false, news: '', seen: {} },     // seen: escenas de la historia ya vistas
       lastBackup: ''
     };
   }
@@ -116,6 +117,12 @@ ES.store = (function () {
       });
     }
     s.castle.best = int(raw.castle && raw.castle.best, 0, 0, 9999);
+    s.endless.best = int(raw.endless && raw.endless.best, 0, 0, 99999);
+    s.endless.runs = int(raw.endless && raw.endless.runs, 0, 0, 1e7);
+    // Partidas de antes de la 0.1.8: las habilidades nuevas se dan si ya se había llegado
+    // (Mano del Gobernante = Puerta 3; Orbe de la Avaricia = piso 10 del castillo)
+    if (clearedIn(s, 3)) s.skills.mano = true;
+    if (s.castle.best >= 10) s.skills.orbe = true;
 
     const sh = raw.shop;
     if (sh && typeof sh === 'object') {
@@ -171,8 +178,14 @@ ES.store = (function () {
     s.settings.numbers = bool(se.numbers, true);
     s.settings.fullscreen = bool(se.fullscreen, true);
     s.settings.speed = se.speed === 2 ? 2 : 1;
+    s.settings.story = bool(se.story, true);
 
     s.flags.tutorial = bool(raw.flags && raw.flags.tutorial, false);
+    // Escenas de la historia ya vistas: solo nombres de escena conocidos
+    const seen = raw.flags && raw.flags.seen;
+    if (seen && typeof seen === 'object') {
+      Object.keys(seen).forEach(function (k) { if (seen[k] === true && D.STORY[k]) s.flags.seen[k] = true; });
+    }
     // Última versión cuyas Novedades se han mirado ('' = ninguna)
     s.flags.news = raw.flags && typeof raw.flags.news === 'string' ? raw.flags.news.slice(0, 20) : '';
     s.lastBackup = typeof raw.lastBackup === 'string' ? raw.lastBackup.slice(0, 30) : '';
@@ -514,11 +527,11 @@ ES.store = (function () {
     const s = state;
     const L = D.level(r.levelId);
     rollDaily();                                     // por si la batalla ha cruzado la medianoche
-    const rec = L.penalty ? { stars: 0, clears: 1 }
+    const rec = L.penalty || L.endless ? { stars: 0, clears: 1 }
       : L.floor ? { stars: 0, clears: L.floor <= s.castle.best ? 1 : 0 } : s.levels[r.levelId] || { stars: 0, clears: 0 };
     const first = r.win && rec.clears === 0;
     const out = { first: first, units: [], skills: [], cls: '', bonus: 0, ups: 0, hunted: [], hunters: [], weapon: '', record: 0,
-      points: 0, penalty: false, daily: null, dailyOpened: false, titles: [] };
+      points: 0, penalty: false, daily: null, dailyOpened: false, titles: [], endless: null };
 
     // Las bajas cuentan aunque se pierda; al llegar a la cifra, la sombra se extrae sola.
     if (r.killsBy) {
@@ -557,7 +570,8 @@ ES.store = (function () {
       }
       if (first && L.unlock) {
         if (L.unlock.unit && unlockUnit(L.unlock.unit)) out.units.push(L.unlock.unit);
-        if (L.unlock.skill && unlockSkill(L.unlock.skill)) out.skills.push(L.unlock.skill);
+        // skill puede ser una o varias (la Puerta 3 da «¡Levántate!» y la Mano del Gobernante)
+        if (L.unlock.skill) [].concat(L.unlock.skill).forEach(function (id) { if (unlockSkill(id)) out.skills.push(id); });
         if (L.unlock.cls) { s.hero.cls = L.unlock.cls; out.cls = L.unlock.cls; }
         // Arma nueva: se equipa sola si es mejor que la que llevas
         if (L.unlock.weapon && weaponOpen(L.unlock.weapon)) {
@@ -571,6 +585,13 @@ ES.store = (function () {
         });
       }
       if (r.extracted && unlockUnit(r.extracted)) out.units.push(r.extracted);
+    } else if (L.endless) {
+      // Portal infinito: no se gana ni se pierde; cuenta la oleada a la que se llega
+      const w = int(r.wave, 0, 0, 99999), passed = Math.max(0, w - 1);
+      out.endless = { wave: w, passed: passed, best: s.endless.best, record: w > s.endless.best };
+      if (w > s.endless.best) s.endless.best = w;
+      s.endless.runs += 1;
+      out.bonus = D.ENDLESS.bonus(passed);
     } else {
       s.stats.losses += 1;
     }

@@ -74,14 +74,16 @@ ES.data = (function () {
       name: 'Igris', role: 'Caballero de élite', unique: true,
       desc: 'El comandante de la armadura carmesí. Golpes rápidos y letales.',
       cost: 60, cd: 8, hp: 420, dmg: 32, atk: 0.6, range: 12, speed: 60, armor: 0.2, size: 1.15, upg: 80,
-      art: { body: 'human', weapon: 'greatsword', helm: 'plume', accent: '#e53935', bulk: 1.15, height: 1.12 }
+      // Dibujo «realista» de people.js (el mismo que el jefe de la Puerta 3, en color de sombra)
+      art: { body: 'human', who: 'igris', accent: '#e53935', height: 1.12 }
     },
     tusk: {
       name: 'Tusk', role: 'Mago de área', unique: true,
       desc: 'Chamán orco. Lanza bolas de fuego que dañan a grupos.',
       cost: 65, cd: 8, hp: 180, dmg: 26, atk: 2.2, range: 200, speed: 34, ranged: true, proj: 'fireball', aoe: 60,
       size: 1.2, upg: 90,
-      art: { body: 'human', weapon: 'staff', helm: 'tusks', accent: '#ff9800', bulk: 1.3, height: 1.15 }
+      // La sombra de Kargalgan: mismo dibujo que el jefe de la Puerta 6, en color de sombra
+      art: { body: 'human', who: 'kargalgan', accent: '#ff9800', height: 1.12 }
     },
     kaisel: {
       name: 'Kaisel', role: 'Dragón volador', unique: true,
@@ -214,7 +216,7 @@ ES.data = (function () {
     comandante: {
       name: 'Igris, comandante de sangre', boss: true, hp: 1500, dmg: 30, atk: 0.8, range: 14, speed: 42, armor: 0.3, gold: 80, xp: 90, mana: 50, size: 1.4,
       abilities: [{ type: 'slam', every: 7, radius: 80, mult: 1.6, label: 'Tajo carmesí' }],
-      art: { body: 'human', skin: '#8d1c1c', cloth: '#5a0f0f', weapon: 'greatsword', helm: 'plume', accent: '#ff1744', eye: '#ff5252', bulk: 1.15, height: 1.1 }
+      art: { body: 'human', who: 'igris', skin: '#8d1c1c', cloth: '#5a0f0f', accent: '#ff1744', eye: '#ff5252', height: 1.1 }
     },
     guardian: {
       name: 'Guardián acorazado', boss: true, hp: 2000, dmg: 28, atk: 1.6, range: 12, speed: 22, armor: 0.45, gold: 100, xp: 110, mana: 50, size: 1.65,
@@ -233,7 +235,7 @@ ES.data = (function () {
       name: 'Kargalgan, gran chamán orco', boss: true, hp: 1700, dmg: 30, atk: 2.0, range: 210, speed: 26, ranged: true, proj: 'fireball', aoe: 70,
       gold: 140, xp: 150, mana: 60, size: 1.5,
       abilities: [{ type: 'summon', every: 14, unit: 'orco', count: 2, label: 'Invoca guerreros' }],
-      art: { body: 'human', skin: '#3f6b2c', cloth: '#4a148c', weapon: 'staff', helm: 'horns', accent: '#ff5722', eye: '#ffea00', bulk: 1.3, height: 1.1 }
+      art: { body: 'human', who: 'kargalgan', skin: '#3f6b2c', cloth: '#4a148c', accent: '#ff5722', eye: '#ffea00', height: 1.1 }
     },
     jefe_elfo: {
       name: 'Baruka, señor de los elfos de hielo', boss: true, hp: 2400, dmg: 34, atk: 0.7, range: 10, speed: 55, gold: 160, xp: 180, mana: 70, size: 1.4,
@@ -324,12 +326,12 @@ ES.data = (function () {
     joohee: {
       name: 'Lee Joo-Hee', role: 'Sanadora', cd: 45, dur: 10, gate: 1,
       desc: 'Se queda detrás de Jinwoo y cura cada poco a Jinwoo y a las sombras que tiene cerca, y un poco a la Barrera.',
-      art: { body: 'human', skin: '#f3dcc9', cloth: '#e9e4d6', weapon: 'staff', helm: 'longhair', hair: '#3a2a22', accent: '#7dffb0', eye: '#5b4636', bulk: 0.85 }
+      art: { body: 'human', who: 'joohee', skin: '#f3dcc9', cloth: '#e9e4d6', weapon: 'staff', helm: 'longhair', hair: '#3a2a22', accent: '#7dffb0', eye: '#5b4636', bulk: 0.85, height: 0.97 }
     },
     jinho: {
       name: 'Yoo Jinho', role: 'Escudo de la Barrera', cd: 55, dur: 12, gate: 2,
       desc: 'Se planta delante de la Barrera con su escudo: la Barrera recibe un 70 % menos de daño y los enemigos sueltan el doble de oro mientras está.',
-      art: { body: 'human', skin: '#f1d8c2', cloth: '#d9dde6', weapon: 'shield', helm: 'hair', hair: '#2a2118', accent: '#ffca28', eye: '#3b2e25' }
+      art: { body: 'human', who: 'jinho', skin: '#f1d8c2', cloth: '#d9dde6', weapon: 'shield', helm: 'hair', hair: '#2a2118', accent: '#ffca28', eye: '#3b2e25', height: 0.98 }
     },
     yoonho: {
       name: 'Baek Yoonho', role: 'Bestia blanca', cd: 50, dur: 10, gate: 5,
@@ -339,12 +341,12 @@ ES.data = (function () {
     jongin: {
       name: 'Choi Jong-In', role: 'Lluvia de fuego', cd: 60, dur: 10, gate: 7,
       desc: 'Se queda atrás y hace caer bolas de fuego sobre los grupos de enemigos. Alcanza a los voladores.',
-      art: { body: 'human', skin: '#f0d6c0', cloth: '#7f1d1d', weapon: 'staff', helm: 'hair', hair: '#1b1b1b', accent: '#ff6d00', eye: '#3b2e25' }
+      art: { body: 'human', who: 'jongin', skin: '#f0d6c0', cloth: '#7f1d1d', weapon: 'staff', helm: 'hair', hair: '#1b1b1b', accent: '#ff6d00', eye: '#3b2e25', height: 1.04 }
     },
     haein: {
       name: 'Cha Hae-In', role: 'Espadachina', cd: 60, dur: 10, gate: 9,
       desc: 'Corre al frente y barre la línea con tajos de espada muy rápidos.',
-      art: { body: 'human', skin: '#f6e0cf', cloth: '#cfd8e3', weapon: 'sword', helm: 'longhair', hair: '#e6cf8a', accent: '#ffe082', eye: '#6d4c41', bulk: 0.9, height: 1.02 }
+      art: { body: 'human', who: 'haein', skin: '#f6e0cf', cloth: '#cfd8e3', weapon: 'sword', helm: 'longhair', hair: '#e6cf8a', accent: '#ffe082', eye: '#6d4c41', bulk: 0.9, height: 1.0 }
     }
   };
   const HUNTER_ORDER = ['joohee', 'jinho', 'yoonho', 'jongin', 'haein'];
@@ -454,7 +456,10 @@ ES.data = (function () {
   }
 
   /* ---------- Habilidades del cazador (solo recarga, sin coste) ----------
-     Por ahora todas son de corta distancia: Jinwoo no hace daño a distancia.
+     Jinwoo pelea de cerca; solo hace daño a distancia con dos habilidades que
+     se ganan como en la serie: la Mano del Gobernante (al vencer a Igris) y el
+     Orbe de la Avaricia (sangre de Vulcan, piso 10 del castillo).
+     Los arcos y las flechas son solo de sus sombras.
      (El id «dagas» se conserva para no romper las partidas guardadas.) */
   const SKILLS = {
     dagas: {
@@ -480,9 +485,34 @@ ES.data = (function () {
     autoridad: {
       name: 'Autoridad del Gobernante', icon: 'hand', cd: 22,
       desc: 'Una fuerza invisible empuja hacia atrás a los enemigos que tienes cerca, delante, y les hace 150 % de daño.'
+    },
+    mano: {
+      name: 'Mano del Gobernante', icon: 'throw', cd: 9,
+      desc: 'Con telequinesis, lanzas tu daga a los 3 enemigos más cercanos que tengas delante (hasta media pantalla): 140 % de daño cada una, y vuelve sola a tu mano. Con dos dagas, lanzas las dos. Necesitas llevar una daga.'
+    },
+    orbe: {
+      name: 'Orbe de la Avaricia', icon: 'orb', cd: 16,
+      desc: 'Disparas una esfera de maná rojo que estalla en el grupo de enemigos más cercano que tengas delante: 260 % de daño en área. Mientras tengas el Orbe, tus sombras se vuelven moradas y pegan un 10 % más.'
     }
   };
-  const SKILL_ORDER = ['dagas', 'embestida', 'levantate', 'sed', 'intercambio', 'autoridad'];
+  const SKILL_ORDER = ['dagas', 'embestida', 'levantate', 'mano', 'sed', 'intercambio', 'autoridad', 'orbe'];
+
+  /* ---------- Colores de las sombras ----------
+     Azul oscuro al principio; moradas al conseguir el Orbe de la Avaricia
+     (como en la serie, el poder de Jinwoo crece). Lo usan battle.js y render.js. */
+  const SHADE = {
+    blue: {
+      main: '#3f74ff', light: '#7fa6ff', deep: '#2448c9', spark: '#a9c4ff', smoke1: '#0f1d40', smoke2: '#3456d6',
+      glow: '#2f5bd9', ground: 'rgba(60, 110, 255, 0.28)', bar: '#5b8cff', pillarU: '#4f7dff', pillar: '#3358e0', arrow: '#b0c8ff',
+      skin: '#101a36', cloth: '#0a1126', cloth2: '#0c1530', metal: '#1c2c58', rim: '#4f86ff', eye: '#7fdcff', wood: '#15213f', hair: '#070c1a', belly: '#1c2c58'
+    },
+    purple: {
+      main: '#9b6bff', light: '#b388ff', deep: '#7c4dff', spark: '#b49bff', smoke1: '#2a1d4d', smoke2: '#6f4cff',
+      glow: '#5b3fd9', ground: 'rgba(110, 70, 255, 0.28)', bar: '#9b6bff', pillarU: '#9b6bff', pillar: '#6f5cff', arrow: '#c3b0ff',
+      skin: '#1a1434', cloth: '#0e0b1e', cloth2: '#120e26', metal: '#2c2452', rim: '#8f6bff', eye: '#7fdcff', wood: '#231c40', hair: '#0b0a18', belly: '#2c2452'
+    }
+  };
+  function shade(orb) { return orb ? SHADE.purple : SHADE.blue; }
 
   /* ---------- Escenarios ---------- */
   const THEMES = {
@@ -518,8 +548,8 @@ ES.data = (function () {
       desc: 'Una Puerta especial bajo agua estancada. La serpiente Kasaka guarda un colmillo venenoso: si la vences, será tu nueva daga.' },
     { id: 3, rank: 'D', name: 'Templo de la prueba', theme: 'temple', waves: 4, budget: 13, growth: 1.3, mult: 1.1,
       pool: [['caballero', 2], ['goblin', 2], ['goblin_arq', 2]], boss: 'comandante', reward: 120,
-      unlock: { skill: 'levantate', cls: 'Nigromante' }, extract: 'igris',
-      desc: 'Unas estatuas vigilan el templo. Al fondo espera un caballero de armadura roja.' },
+      unlock: { skill: ['levantate', 'mano'], cls: 'Nigromante' }, extract: 'igris',
+      desc: 'Unas estatuas vigilan el templo. Al fondo espera un caballero de armadura roja. Si lo vences, el Sistema te dará la Mano del Gobernante.' },
     { id: 4, rank: 'D', name: 'Mina abandonada', theme: 'cave', waves: 5, budget: 15, growth: 1.28, mult: 1.15,
       pool: [['goblin', 3], ['hobgoblin', 2], ['goblin_arq', 2], ['lobo', 1]], boss: 'guardian', reward: 150, extract: 'iron',
       desc: 'Hobgoblins en los túneles y un guardián que no se mueve de la salida.' },
@@ -563,7 +593,7 @@ ES.data = (function () {
   /* ---------- Cazador ---------- */
   const HERO = {
     name: 'Jinwoo',
-    // Dibujo propio en render.js (drawJinwoo): pelo en punta, abrigo largo, ojo con estela y el arma que lleve.
+    // Dibujo propio en people.js: de perfil, proporciones reales, ropa según la clase, ojo con estela y el arma que lleve.
     art: { body: 'jinwoo', skin: '#f2dcc8', cloth: '#181c2c', eye: '#4fc8ff', height: 1.15 },
     pointsPerLevel: 3,
     statNames: {
@@ -652,7 +682,7 @@ ES.data = (function () {
     const pool = [['demonio', 3], ['brujo', 1.5], ['sabueso', 2]];
     if (n >= 4) pool.push(['demonio_noble', n >= 16 ? 0.9 : 0.5]);
     const desc = n === 1 ? 'La entrada del castillo. Cerbero no deja pasar a nadie.'
-      : boss === 'vulcan' ? 'El salón de Vulcan: puños de magma y lluvia de fuego. Aparta a Jinwoo de los círculos naranjas.'
+      : boss === 'vulcan' ? 'El salón de Vulcan: puños de magma y lluvia de fuego. Aparta a Jinwoo de los círculos naranjas.' + (n === 10 ? ' Su sangre, convertida en piedra, es el Orbe de la Avaricia.' : '')
       : boss === 'baran' ? 'El trono del Rey Demonio. Baran lanza rayos sobre Jinwoo: muévete en cuanto veas los círculos azules.' + (n === 20 ? ' Si lo vences, sus dagas serán tuyas.' : '')
       : boss ? 'Un piso con guardián. Cuanto más subes, más fuertes son.'
       : 'Demonios en cada pasillo. Cuanto más subes, más fuertes son.';
@@ -661,11 +691,38 @@ ES.data = (function () {
       // Los pisos con guardián no llevan oleada extra: el jefe ya es la prueba
       waves: 3, budget: (22 + n * 1.6) * (boss ? 0.85 : 1), growth: 1.2, mult: 1.4 + n * 0.045, bossMult: bm,
       pool: pool, boss: boss, reward: Math.round(60 + n * 15) + bonus, desc: desc,
-      unlock: n === 20 ? { weapon: 'baran' } : null
+      unlock: n === 20 ? { weapon: 'baran' } : n === 10 ? { skill: 'orbe' } : null
     };
     floorCache[n] = L;
     return L;
   }
+
+  /* ---------- Portal de las oleadas infinitas ----------
+     Se abre al despejar la Puerta 3. Oleadas sin fin para ver cuántas aguantas:
+     cada tanda de 3 trae los enemigos de un portal (en orden) y la 3.ª, su jefe;
+     cada 10, un gran jefe como broche (Cerbero, Baruka, la Estatua del Dios,
+     Vulcan y Baran, por turnos). La 7 y la 13 no están en la rueda porque sus
+     jefes ya salen como broche. La dificultad sube con cada oleada. */
+  const ENDLESS_ID = 800;
+  const ENDLESS = {
+    order: [1, 2, 12, 3, 4, 5, 6, 11, 8, 9, 10],
+    finale: [
+      { boss: 'cerbero', theme: 'castle', home: 1.45, pool: [['demonio', 3], ['sabueso', 2]] },
+      { boss: 'jefe_elfo', theme: 'ice', home: 1.5, pool: [['elfo_hielo', 2], ['oso_hielo', 1], ['lobo', 3]] },
+      { boss: 'estatua_dios', theme: 'cartenon', home: 1.6, pool: [['estatua', 2], ['caballero', 2], ['goblin_arq', 1]] },
+      { boss: 'vulcan', theme: 'castle', home: 1.85, pool: [['demonio', 3], ['brujo', 1.5], ['demonio_noble', 0.5]] },
+      { boss: 'baran', theme: 'castle', home: 2.3, pool: [['demonio', 3], ['brujo', 1.5], ['demonio_noble', 0.9]] }
+    ],
+    budget: function (n) { return 8 + n * 1.6; },               // puntos de enemigos de la oleada n
+    mult: function (n) { return 0.85 + n * 0.045; },            // vida y daño de los enemigos normales
+    /** Oro extra al acabar según las oleadas superadas. */
+    bonus: function (w) { return Math.round(12 * w + 0.6 * w * w); }
+  };
+  const endlessLevel = {
+    id: ENDLESS_ID, endless: true, special: true, req: 3, rank: '∞', name: 'Portal de las oleadas infinitas', theme: 'cave',
+    waves: 0, budget: 0, growth: 1, mult: 1, pool: [['goblin', 1]], boss: null, reward: 0,
+    desc: 'Oleadas sin fin para ver cuántas aguantas. Cada 3 oleadas cambian el portal y sus enemigos, y la tercera trae a su jefe; cada 10 sale un gran jefe: Cerbero, Baruka, la Estatua del Dios, Vulcan o Baran. Al acabar ganas oro según las oleadas superadas.'
+  };
 
   /* ---------- Misión diaria del Sistema ----------
      Tres tareas al día, elegidas con el día como semilla. La primera siempre es
@@ -714,10 +771,13 @@ ES.data = (function () {
   function level(id) {
     if (id > FLOOR_BASE) return castleFloor(id - FLOOR_BASE);
     if (id > PENALTY_BASE && id <= PENALTY_BASE + 11) return penaltyZone(id - PENALTY_BASE - 1);
+    if (id === ENDLESS_ID) return endlessLevel;
     return LEVELS.find(function (l) { return l.id === id; });
   }
-  /** "Puerta 3", "Puerta especial", "Piso 7" o "Penalización". */
-  function gateLabel(L) { return L.penalty ? 'Penalización' : L.floor ? 'Piso ' + L.floor : L.special ? 'Puerta especial' : 'Puerta ' + L.id; }
+  /** "Puerta 3", "Puerta especial", "Piso 7", "Penalización" o "Portal infinito". */
+  function gateLabel(L) {
+    return L.penalty ? 'Penalización' : L.endless ? 'Portal infinito' : L.floor ? 'Piso ' + L.floor : L.special ? 'Puerta especial' : 'Puerta ' + L.id;
+  }
   /** Puerta que hay que despejar antes (0 = ninguna). */
   function gateReq(L) { return L.req || L.id - 1; }
   /** Puertas que se abren al despejar la Puerta id. */
@@ -740,8 +800,10 @@ ES.data = (function () {
   }
   function skillSource(id) {
     if (id === 'dagas' || id === 'embestida') return 'Disponible desde el inicio';
+    if (id === 'orbe') return 'Vence a Vulcan en el piso 10 del castillo';
+    if (id === 'mano') return 'Vence a Igris en la Puerta 3';
     for (let i = 0; i < LEVELS.length; i++) {
-      if (LEVELS[i].unlock && LEVELS[i].unlock.skill === id) return 'Despeja la ' + gateLabel(LEVELS[i]);
+      if (LEVELS[i].unlock && [].concat(LEVELS[i].unlock.skill).indexOf(id) >= 0) return 'Despeja la ' + gateLabel(LEVELS[i]);
     }
     return '';
   }
@@ -752,6 +814,32 @@ ES.data = (function () {
      La más nueva arriba. Al subir de versión, añade aquí su entrada: la primera
      debe coincidir con VERSION de utils.js (si no, la consola avisa). */
   const CHANGELOG = [
+    {
+      v: '0.1.8', date: '2026-12-13', title: 'Mano del Gobernante, Orbe de la Avaricia y portal infinito',
+      items: [
+        'Mano del Gobernante (nueva habilidad): se consigue al vencer a Igris en la Puerta 3. Jinwoo lanza su daga a los 3 enemigos más cercanos que tenga delante y la daga vuelve a su mano; con dos dagas, lanza las dos. Sin daga (a puñetazos) no se puede usar.',
+        'Orbe de la Avaricia (nueva habilidad): cae al vencer a Vulcan en el piso 10 del castillo. Jinwoo lanza una esfera roja que estalla donde más enemigos hay. Además, desde ese momento tus sombras pegan un 10 % más y su humo pasa de azul oscuro a morado.',
+        'Las sombras ahora son de color azul oscuro hasta que consigues el Orbe. Los arcos y flechas son solo de tus sombras: Jinwoo solo ataca a distancia con estas dos habilidades.',
+        'Portal de las oleadas infinitas (junto a la Puerta 3, se abre al despejarla): aguanta todas las oleadas que puedas. Cada tres oleadas cambia de portal y la tercera trae a su jefe; cada diez llega un gran jefe: Cerbero, Baruka, la Estatua del Dios, Vulcan y Baran. Se guarda tu récord y da oro según lo lejos que llegues.',
+        'Aviso de enemigos colados: si alguno se te escapa por detrás, una flecha roja late en el borde izquierdo con cuántos son, y late más fuerte cuanto más cerca están de la base.',
+        'Igris y Tusk (Kargalgan) tienen el dibujo nuevo: Igris con armadura carmesí, yelmo con penacho, capa y espadón a dos manos; Kargalgan como gran chamán orco con colmillos, tocado de plumas y bastón de calavera. Como jefes salen en sus colores y, como sombras, en el tono de tus sombras.',
+        'Retratos: Jinwoo aparece en la Preparación (con aviso si llevas la Mano sin daga) y en la Ventana de estado, y los cazadores se ven con su cara al elegirlos y en el botón de batalla.',
+        'Al extraer cada sombra con «¡Levántate!» sale una escena con su retrato antes del aviso de extracción. Se pueden volver a ver en Ajustes → Historia.',
+        'Si ya habías despejado la Puerta 3 o el piso 10, la Mano y el Orbe ya son tuyos.'
+      ]
+    },
+    {
+      v: '0.1.7', date: '2026-12-13', title: 'Personajes realistas, diálogos y movimiento libre',
+      items: [
+        'Jinwoo y los cazadores aliados están dibujados de nuevo, con proporciones reales: cara de perfil, pelo por mechones que se mueve, ropa con pliegues y luces y sombras. Jinwoo cambia de ropa con la clase: sudadera en rango E, abrigo largo de Nigromante y abrigo con armadura de Monarca.',
+        'Animaciones nuevas: al correr, los pies pisan el suelo sin patinar y los brazos acompañan; los golpes tienen preparación, impacto y recogida, con estela en los tajos. Al pararse o arrancar, la postura cambia suave.',
+        'Diálogos de la historia con retratos animados (parpadean, respiran y mueven la boca): una escena al entrar por primera vez en cada Puerta y otra al despejarla, y la presentación de la Tienda, la Misión diaria, la Zona de penalización y los pisos del castillo. Toca para seguir o pulsa «Saltar».',
+        'En batalla, los cazadores dicen una frase con su retrato al llamarlos, y Jinwoo cuando sale el jefe o le queda poca vida. Todo se puede apagar en Ajustes → Historia, y desde ahí se vuelven a ver las escenas.',
+        'Movimiento libre, como en el original: Jinwoo atraviesa a los enemigos. Los que tiene delante y a su alcance le pegan; los que deja atrás no se dan la vuelta y siguen hacia la Barrera.',
+        'Fuera las flechas: Jinwoo se mueve manteniendo el dedo en la mitad izquierda o derecha de la pantalla (en el borde se ilumina hacia dónde va). Con teclado, siguen las flechas o A y D.',
+        'Si ya habías jugado, no te saltarán escenas de las Puertas que ya despejaste: las tienes en Ajustes → Historia → Ver escenas.'
+      ]
+    },
     {
       v: '0.1.6', date: '2026-12-12', title: 'Puños, Tienda, títulos y música',
       items: [
@@ -827,7 +915,231 @@ ES.data = (function () {
     }
   ];
 
+  /* ---------- Historia: reparto, escenas y frases de batalla ----------
+     Textos escritos para este juego (no copiados del anime ni del manhwa).
+     Cada línea: [quién, texto, gesto, aspecto de Jinwoo]. Gestos: serio, sonrisa,
+     sorpresa, preocupada, enfado. El aspecto (e, nigro, monarca) solo hace falta
+     si no es el que tiene Jinwoo en ese momento. */
+  const CAST = {
+    sistema: { name: 'SISTEMA', color: '#5ad1ff' },
+    jinwoo: { name: 'Sung Jinwoo', color: '#a9b8ff' },
+    joohee: { name: 'Lee Joo-Hee', color: '#7dffb0' },
+    jinho: { name: 'Yoo Jinho', color: '#ffca28' },
+    yoonho: { name: 'Baek Yoonho', color: '#ffd54f' },
+    jongin: { name: 'Choi Jong-In', color: '#ff8a3d' },
+    haein: { name: 'Cha Hae-In', color: '#ffe082' },
+    // Sombras con nombre: su retrato es su propio dibujo, de sombra (unit = id de UNITS)
+    iron: { name: 'Iron', color: '#9fb4ff', unit: 'iron' },
+    igris: { name: 'Igris', color: '#ff6b6b', unit: 'igris' },
+    tusk: { name: 'Tusk', color: '#ffab40', unit: 'tusk' },
+    kaisel: { name: 'Kaisel', color: '#80d8ff', unit: 'kaisel' },
+    tank: { name: 'Tank', color: '#b3e5fc', unit: 'tank' },
+    beru: { name: 'Beru', color: '#c9a7ff', unit: 'beru' }
+  };
+  const STORY = {
+    gate_1_in: [
+      ['sistema', 'Bienvenido, Jugador. A partir de ahora, solo tú puedes ver estas ventanas.'],
+      ['jinwoo', '¿Otra vez esta voz…? Desde que desperté en el hospital no deja de hablarme.', 'sorpresa'],
+      ['joohee', 'Jinwoo, ¿seguro que estás bien para entrar? Es una Puerta pequeña, pero aun así…', 'preocupada'],
+      ['jinwoo', 'Tranquila, Joo-Hee. Hoy me siento distinto. Más fuerte.', 'sonrisa'],
+      ['sistema', 'Misión: protege la Barrera y acaba con los goblins de la cueva.']
+    ],
+    gate_1_win: [
+      ['joohee', '¿Has tumbado al jefe tú solo? Hace nada apenas podías con un goblin…', 'sorpresa'],
+      ['jinwoo', 'Las cosas han cambiado. Y no pienso parar aquí.', 'serio'],
+      ['sistema', 'Recompensa: una daga de acero. Además, ya puedes llamar a Lee Joo-Hee en batalla para que te cure.']
+    ],
+    gate_2_in: [
+      ['jinwoo', 'Aullidos… Esta guarida está llena de lobos.', 'serio'],
+      ['sistema', 'Consejo: puedes atravesar a los enemigos para llegar a los de atrás. Pero los que dejes atrás seguirán hacia la Barrera.'],
+      ['jinwoo', 'Entendido. Rápido, pero sin olvidarme de la retaguardia.', 'serio']
+    ],
+    gate_2_win: [
+      ['jinho', '¡Hyung! ¡Te he visto acabar con el lobo alfa! Me llamo Yoo Jinho.', 'sonrisa'],
+      ['jinwoo', '¿Hyung? Si acabamos de conocernos.', 'sorpresa'],
+      ['jinho', '¡Da igual! Yo pongo el escudo y tú pones los golpes. ¿Hacemos equipo?', 'sonrisa'],
+      ['sistema', 'Nuevo aliado: Yoo Jinho. Se planta delante de la Barrera con su escudo.']
+    ],
+    gate_12_in: [
+      ['sistema', 'Mazmorra instantánea detectada. Su guardián es una serpiente gigante de escamas verdes.'],
+      ['jinwoo', 'Dicen que sus colmillos llevan veneno. Me vendría bien uno.', 'serio']
+    ],
+    gate_12_win: [
+      ['sistema', 'Has obtenido: Colmillo de Kasaka. Cada golpe envenena al enemigo.'],
+      ['jinwoo', 'Ligera, afilada y venenosa. Me la quedo.', 'sonrisa']
+    ],
+    gate_3_in: [
+      ['sistema', 'Misión de cambio de clase. Supera la prueba del templo tú solo.'],
+      ['jinwoo', 'Caballeros de armadura… y uno de ellos no deja de mirarme.', 'serio'],
+      ['sistema', 'Advertencia: el comandante del templo no se rendirá.'],
+      ['jinwoo', 'Yo tampoco.', 'enfado']
+    ],
+    gate_3_win: [
+      ['sistema', 'Prueba superada. Cambio de clase: Nigromante.'],
+      ['sistema', 'Nueva habilidad: «¡Levántate!». Los enemigos caídos pueden alzarse como tus sombras.'],
+      ['sistema', 'Recompensa por vencer al comandante: «Mano del Gobernante». Puedes mover tu daga con la mente.'],
+      ['jinwoo', 'Un ejército que no se cansa ni muere… y armas que vuelven a mi mano. Así que este es mi poder.', 'serio', 'nigro']
+    ],
+    gate_4_in: [
+      ['jinho', 'Hyung, esta mina lleva años cerrada. Dicen que algo enorme vigila el fondo.', 'preocupada'],
+      ['jinwoo', 'Pues bajaremos hasta el fondo. No te separes.', 'sonrisa']
+    ],
+    gate_4_win: [
+      ['jinho', '¡Has tumbado a un guardián de piedra! ¡Eres un monstruo, hyung!', 'sorpresa'],
+      ['jinwoo', 'De los buenos, espero.', 'sonrisa']
+    ],
+    gate_5_in: [
+      ['sistema', 'Una tribu de orcos ha salido del bosque. Su jefe encabeza el ataque.'],
+      ['jinwoo', 'Ejército contra ejército. Veamos cuál aguanta más.', 'serio']
+    ],
+    gate_5_win: [
+      ['yoonho', 'Así que tú eres el cazador del que todos hablan. Hueles a sombra.', 'serio'],
+      ['jinwoo', '¿Y tú eres…?', 'serio'],
+      ['yoonho', 'Baek Yoonho, del gremio Tigre Blanco. Si algún día necesitas garras, llámame.', 'sonrisa'],
+      ['sistema', 'Nuevo aliado: Baek Yoonho. Se transforma en tigre y carga contra los enemigos.']
+    ],
+    gate_6_in: [
+      ['jinwoo', 'Tambores de guerra… El chamán está reuniendo a toda la horda.', 'serio'],
+      ['sistema', 'Misión: derrota al Gran Chamán antes de que caiga la Barrera.']
+    ],
+    gate_6_win: [
+      ['jinwoo', 'Un chamán que lanza fuego… Imagina tenerlo de mi lado.', 'sonrisa'],
+      ['sistema', 'La sombra del Gran Chamán espera tu orden.']
+    ],
+    gate_11_in: [
+      ['sistema', 'Misión: asalta el Castillo del Demonio. Algo con alas vigila las almenas.'],
+      ['jinwoo', 'Un guiverno… Si lo venzo, quizá por fin pueda volar.', 'serio']
+    ],
+    gate_11_win: [
+      ['sistema', 'Se abren los pisos del Castillo del Demonio. Sube todo lo que puedas.'],
+      ['jinwoo', 'Cuanto más alto, más fuertes. Perfecto.', 'sonrisa']
+    ],
+    gate_7_in: [
+      ['sistema', 'Alerta: Puerta Roja. Nadie puede salir hasta que caiga el jefe.'],
+      ['joohee', 'Qué frío… Jinwoo, la salida ha desaparecido.', 'preocupada'],
+      ['jinwoo', 'Entonces abriremos otra. Os voy a sacar a todos de aquí.', 'serio']
+    ],
+    gate_7_win: [
+      ['jongin', 'Choi Jong-In, del gremio Cazadores. Admito que no esperaba ver algo así.', 'serio'],
+      ['jongin', 'Cuando necesites fuego, ya sabes a quién llamar.', 'sonrisa'],
+      ['sistema', 'Nuevo aliado: Choi Jong-In. Hace llover fuego sobre los grupos de enemigos.']
+    ],
+    gate_8_in: [
+      ['jinwoo', 'El suelo tiembla… Algo enorme duerme bajo el hielo.', 'serio'],
+      ['joohee', 'Ten cuidado. Te curaré todo lo que pueda.', 'preocupada']
+    ],
+    gate_8_win: [
+      ['sistema', 'Puerta Roja cerrada. Todos los cazadores han salido con vida.'],
+      ['joohee', 'Gracias, Jinwoo. Sin ti no lo habríamos contado.', 'sonrisa']
+    ],
+    gate_9_in: [
+      ['haein', 'Cha Hae-In, del gremio Cazadores. La isla está infestada de hormigas gigantes.', 'serio'],
+      ['haein', 'Qué extraño… Estando a tu lado, el aire huele limpio.', 'sorpresa'],
+      ['jinwoo', 'Vamos a por la reina. Yo abro camino.', 'serio']
+    ],
+    gate_9_win: [
+      ['haein', 'La reina ha caído… Eres increíble, Jinwoo.', 'sonrisa'],
+      ['sistema', 'Nuevo aliado: Cha Hae-In. Barre la primera línea con su espada.'],
+      ['sistema', 'Advertencia: algo más fuerte que la reina se esconde en la isla.']
+    ],
+    gate_13_in: [
+      ['sistema', 'Misión oculta: el Templo de Cartenon. La estatua del dios vuelve a sonreír.'],
+      ['jinwoo', 'Esa sonrisa otra vez… Esta vez no pienso arrodillarme.', 'enfado']
+    ],
+    gate_13_win: [
+      ['sistema', 'Has superado las reglas de Cartenon.'],
+      ['jinwoo', 'Ya no soy el cazador que estuvo a punto de morir aquí.', 'serio']
+    ],
+    gate_10_in: [
+      ['sistema', 'Peligro extremo. Ha nacido el Rey de las hormigas.'],
+      ['haein', 'Jinwoo, es demasiado fuerte. Si esto sale mal, no te quedes por mí.', 'preocupada'],
+      ['jinwoo', 'Nadie se queda atrás. Y hoy menos que nunca.', 'serio']
+    ],
+    gate_10_win: [
+      ['sistema', 'Clase oculta despertada: Monarca de las Sombras.'],
+      ['jinwoo', 'Levántate.', 'serio', 'monarca'],
+      ['sistema', 'El Rey de las hormigas se arrodilla ante su nuevo señor.']
+    ],
+    menu_shop: [
+      ['sistema', 'Tienda del Sistema abierta. Pociones, equipo y armas, a cambio de oro.'],
+      ['jinwoo', '¿El Sistema también cobra? Vaya.', 'sorpresa']
+    ],
+    menu_daily: [
+      ['sistema', 'Misión diaria asignada. El Sistema premia la constancia…'],
+      ['sistema', '…y castiga la pereza. Si un día no la completas, habrá penalización.'],
+      ['jinwoo', 'Ni un día de descanso, ¿eh?', 'preocupada']
+    ],
+    penalty_in: [
+      ['sistema', 'No completaste la misión diaria. Has sido enviado a la Zona de penalización.'],
+      ['jinwoo', '¿Un desierto…? ¿Y qué es eso que se mueve bajo la arena?', 'sorpresa'],
+      ['sistema', 'Sobrevive hasta que acabe el tiempo.']
+    ],
+    castle_in: [
+      ['sistema', 'Pisos del Castillo del Demonio. Cada piso es más duro que el anterior.'],
+      ['jinwoo', 'Hasta arriba, entonces.', 'sonrisa']
+    ],
+    castle_10_win: [
+      ['sistema', 'Vulcan ha caído. Su sangre se ha endurecido en una piedra roja: el Orbe de la Avaricia.'],
+      ['jinwoo', 'Noto cómo late… Es puro maná.', 'sorpresa'],
+      ['sistema', 'Nueva habilidad: «Orbe de la Avaricia». Tu poder ha crecido: tus sombras ya no son azules, sino moradas, y golpean más fuerte.'],
+      ['jinwoo', 'Mis soldados también lo sienten. Seguimos subiendo.', 'sonrisa']
+    ],
+    endless_in: [
+      ['sistema', 'Portal de las oleadas infinitas. No tiene final: solo cuenta cuánto aguantas.'],
+      ['sistema', 'Cada tres oleadas cambiará el portal y su jefe. Cada diez, despertará un gran jefe.'],
+      ['jinwoo', 'Un entrenamiento sin fin. Justo lo que necesitaba.', 'sonrisa']
+    ],
+    // Al extraer cada sombra con nombre (tras pulsar «¡Levántate!»)
+    extract_iron: [
+      ['jinwoo', 'Levántate.', 'serio'],
+      ['iron', '¡Por fin un señor digno de este escudo! ¡Mientras yo esté delante, nadie pasará!'],
+      ['jinwoo', 'Menos gritos y más escudo.', 'sonrisa']
+    ],
+    extract_igris: [
+      ['jinwoo', 'Levántate.', 'serio'],
+      ['igris', '(El caballero rojo clava la rodilla en el suelo y baja la cabeza, en silencio.)'],
+      ['jinwoo', 'Me has puesto contra las cuerdas. Ahora lucharás a mi lado, Igris.', 'serio']
+    ],
+    extract_tusk: [
+      ['jinwoo', 'Levántate.', 'serio'],
+      ['tusk', 'El fuego de mi tribu arderá ahora por vos, mi señor.'],
+      ['jinwoo', 'Te llamarás Tusk. Que no se apague.', 'serio']
+    ],
+    extract_kaisel: [
+      ['jinwoo', 'Levántate.', 'serio'],
+      ['kaisel', '(El dragón extiende las alas y agacha el cuello para que subas.)'],
+      ['jinwoo', 'Por fin puedo volar. Kaisel, a las alturas.', 'sonrisa']
+    ],
+    extract_tank: [
+      ['jinwoo', 'Levántate.', 'serio'],
+      ['tank', '(Un rugido sacude el hielo. El oso gigante se tumba a tus pies.)'],
+      ['jinwoo', 'Grande y testarudo. Serás Tank.', 'sonrisa']
+    ],
+    extract_beru: [
+      ['beru', '¡Mi rey! La vida que me habéis devuelto os pertenece. ¡Ordenad y obedeceré!'],
+      ['jinwoo', 'Beru. Tu sitio está en primera fila.', 'serio', 'monarca']
+    ]
+  };
+  // Títulos de las escenas que no son de una Puerta (para la lista de Ajustes)
+  const STORY_TITLES = {
+    menu_shop: 'La Tienda del Sistema', menu_daily: 'La Misión diaria', penalty_in: 'La Zona de penalización', castle_in: 'Los pisos del castillo',
+    castle_10_win: 'El Orbe de la Avaricia', endless_in: 'El portal de las oleadas infinitas',
+    extract_iron: 'Extracción: Iron', extract_igris: 'Extracción: Igris', extract_tusk: 'Extracción: Tusk',
+    extract_kaisel: 'Extracción: Kaisel', extract_tank: 'Extracción: Tank', extract_beru: 'Extracción: Beru'
+  };
+  // Frases cortas en batalla (sin pausar): al llamar a cada cazador, al salir el jefe y con poca vida
+  const QUIPS = {
+    joohee: ['¡Aguanta, Jinwoo! Ya te curo.', 'No te muevas tanto… ¡ya está!', 'Estoy aquí, sigue luchando.'],
+    jinho: ['¡Hyung, la Barrera es cosa mía!', '¡Que vengan, mi escudo aguanta!', '¡Yoo Jinho, a tus órdenes!'],
+    yoonho: ['Deja que el tigre abra camino.', 'Hacía tiempo que no cazaba así.', 'Apártate, que voy.'],
+    jongin: ['Apártate. Esto va a quemar.', 'Todos en fila… perfecto para el fuego.', 'Lluvia de fuego, ahora.'],
+    haein: ['Yo me encargo de la primera línea.', 'Quédate detrás de mí.', 'Vamos, Jinwoo.'],
+    boss: ['Ahí está el jefe. Vamos allá.', 'Por fin das la cara.', 'Así que tú mandas aquí.'],
+    low: ['Tengo que apartarme un momento…', 'Esto duele… pero no me rindo.', 'Me estoy confiando. Atrás.']
+  };
+
   return {
+    STORY: STORY, STORY_TITLES: STORY_TITLES, CAST: CAST, QUIPS: QUIPS,
     UNITS: UNITS, UNIT_ORDER: UNIT_ORDER, ENEMIES: E, SKILLS: SKILLS, SKILL_ORDER: SKILL_ORDER,
     HUNTERS: HUNTERS, HUNTER_ORDER: HUNTER_ORDER, WEAPONS: WEAPONS, WEAPON_ORDER: WEAPON_ORDER,
     POTIONS: POTIONS, POTION_ORDER: POTION_ORDER, GEAR: GEAR, GEAR_ORDER: GEAR_ORDER,
@@ -841,6 +1153,7 @@ ES.data = (function () {
     castleFloor: castleFloor, FLOOR_BASE: FLOOR_BASE, CASTLE_GATE: CASTLE_GATE, CHANGELOG: CHANGELOG,
     DAILY_TITLE: DAILY_TITLE, DAILY_TASKS: DAILY_TASKS, DAILY_ORDER: DAILY_ORDER, dailyReward: dailyReward,
     penaltyZone: penaltyZone, PENALTY_BASE: PENALTY_BASE,
+    ENDLESS: ENDLESS, ENDLESS_ID: ENDLESS_ID, SHADE: SHADE, shade: shade,
     DECK_SIZE: 5, SKILL_SLOTS: 2
   };
 })();

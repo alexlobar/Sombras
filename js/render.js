@@ -36,19 +36,27 @@ ES.render = (function () {
     ctx.globalAlpha = pa;
   }
 
-  /* ---------- Paletas ---------- */
-  const SHADOW = { skin: '#1a1434', cloth: '#0e0b1e', metal: '#2c2452', rim: '#8f6bff', eye: '#7fdcff', wood: '#231c40' };
+  /* ---------- Paletas ----------
+     Las sombras tienen dos tonos (D.SHADE): azul oscuro ('b') hasta conseguir el
+     Orbe de la Avaricia y morado ('p') después. `tone` es el de la batalla o el
+     retrato que se está dibujando. */
+  let tone = 'b';
+  function setTone(orb) { tone = orb ? 'p' : 'b'; }
+  /** Colores de sombra del tono actual. */
+  function SH() { return ES.data.shade(tone === 'p'); }
   const palCache = new WeakMap();
   function palette(art, shadow, hurt) {
     let c = palCache.get(art);
     if (!c) { c = {}; palCache.set(art, c); }
-    const key = (shadow ? 's' : 'n') + (hurt ? 'h' : '');
+    const tn = shadow ? tone : '';
+    const key = (tn || 'n') + (hurt ? 'h' : '');
     if (c[key]) return c[key];
     let P;
+    const T = SH();
     if (shadow) {
       P = {
-        skin: SHADOW.skin, cloth: SHADOW.cloth, metal: SHADOW.metal, wood: SHADOW.wood, rim: SHADOW.rim,
-        eye: SHADOW.eye, accent: art.accent || null, fur: SHADOW.skin, shell: SHADOW.skin
+        skin: T.skin, cloth: T.cloth, metal: T.metal, wood: T.wood, rim: T.rim,
+        eye: T.eye, accent: art.accent || null, fur: T.skin, shell: T.skin
       };
     } else {
       P = {
@@ -62,11 +70,16 @@ ES.render = (function () {
       P.dark = U.mix(base.cloth, '#ffffff', 0.4);
     } else {
       for (const k in base) P[k] = base[k];
-      P.dark = shadow ? '#07060f' : U.mix(base.cloth, '#000000', 0.45);
+      P.dark = shadow ? (tn === 'p' ? '#07060f' : '#03060f') : U.mix(base.cloth, '#000000', 0.45);
     }
-    P.cloth2 = shadow ? '#120e26' : U.mix(base.cloth, '#000000', 0.2);
-    P.hair = shadow ? '#0b0a18' : hurt ? U.mix(art.hair || '#12141d', '#ffffff', 0.5) : art.hair || '#12141d';
-    P.belly = shadow ? '#2c2452' : art.belly || P.skin;
+    P.cloth2 = shadow ? T.cloth2 : U.mix(base.cloth, '#000000', 0.2);
+    P.hair = shadow ? T.hair : hurt ? U.mix(art.hair || '#12141d', '#ffffff', 0.5) : art.hair || '#12141d';
+    P.belly = shadow ? T.belly : art.belly || P.skin;
+    // tono de sombra ('' si no lo es), contorno claro y alas del guiverno
+    P.tone = tn;
+    P.rimL = shadow ? T.spark : null;
+    P.wingN = tn === 'p' ? 'rgba(46,32,110,0.8)' : 'rgba(22,42,112,0.8)';
+    P.wingF = tn === 'p' ? 'rgba(22,15,60,0.9)' : 'rgba(8,18,58,0.9)';
     c[key] = P;
     return P;
   }
@@ -78,10 +91,6 @@ ES.render = (function () {
   function swingAngle(p) {
     // p: progreso del golpe 0..1 → el brazo sube detrás y baja delante
     return p < 0.3 ? U.lerp(0.3, -2.3, p / 0.3) : U.lerp(-2.3, 1.2, U.easeOut((p - 0.3) / 0.7));
-  }
-  /** Puñetazo: cuánto está estirado el brazo (0 = en guardia, 1 = directo del todo). */
-  function punchK(p) {
-    return p < 0.12 ? -0.15 * p / 0.12 : p < 0.38 ? U.easeOut((p - 0.12) / 0.26) : 1 - (p - 0.38) / 0.62;
   }
 
   function drawHuman(ctx, a, P, pose) {
@@ -98,7 +107,7 @@ ES.render = (function () {
 
     // Alas (Beru / rey hormiga), detrás de todo
     if (a.helm === 'antennae') {
-      ctx.fillStyle = P.rim ? 'rgba(143,107,255,0.25)' : 'rgba(255,255,255,0.18)';
+      ctx.fillStyle = P.rim ? U.rgba(P.rim, 0.25) : 'rgba(255,255,255,0.18)';
       const fl = Math.sin(pose.time * 18) * 0.15;
       for (let i = 0; i < 2; i++) {
         ctx.save();
@@ -162,7 +171,7 @@ ES.render = (function () {
     ctx.lineTo(-H * 0.13 * b, shY);
     ctx.closePath();
     ctx.fill();
-    if (P.rim) { ctx.strokeStyle = U.rgba('#8f6bff', 0.55); ctx.lineWidth = 1; ctx.stroke(); }
+    if (P.rim) { ctx.strokeStyle = U.rgba(P.rim, 0.55); ctx.lineWidth = 1; ctx.stroke(); }
     if (P.accent && a.helm === 'plume') {
       ctx.fillStyle = P.accent;             // capa / fajín carmesí
       ctx.fillRect(-H * 0.13 * b, hipY - H * 0.06, H * 0.26 * b, H * 0.05);
@@ -177,7 +186,7 @@ ES.render = (function () {
     ctx.beginPath();
     ctx.arc(hx, headY, hr, 0, Math.PI * 2);
     ctx.fill();
-    if (P.rim) { ctx.strokeStyle = U.rgba('#8f6bff', 0.6); ctx.lineWidth = 1; ctx.stroke(); }
+    if (P.rim) { ctx.strokeStyle = U.rgba(P.rim, 0.6); ctx.lineWidth = 1; ctx.stroke(); }
     helm(ctx, a.helm, hx, headY, hr, P, pose);
 
     // Ojos que brillan
@@ -189,7 +198,7 @@ ES.render = (function () {
     glow(ctx, ex, ey, hr * (P.rim ? 1.5 : 1.1), P.eye, P.rim ? 0.9 : 0.6);
 
     // Brazo delantero y arma
-    const hf = arm(ctx, shFront, front, wpn === 'spear' && attacking ? L * (1 + 0.35 * Math.sin(p * Math.PI)) : L, P.skin === SHADOW.skin ? P.cloth2 : P.skin, armW);
+    const hf = arm(ctx, shFront, front, wpn === 'spear' && attacking ? L * (1 + 0.35 * Math.sin(p * Math.PI)) : L, P.tone ? P.cloth2 : P.skin, armW);
     weapon(ctx, wpn === 'daggers' ? 'dagger' : wpn, hf, front, H, P, a, pose, hb);
   }
 
@@ -244,7 +253,7 @@ ES.render = (function () {
       ctx.beginPath();
       ctx.ellipse(hx, hy - hr * 0.45, hr * 1.7, hr * 0.32, -0.08, 0, Math.PI * 2);
       ctx.fill();
-      if (P.rim) { ctx.strokeStyle = U.rgba('#8f6bff', 0.6); ctx.lineWidth = 1; ctx.stroke(); }
+      if (P.rim) { ctx.strokeStyle = U.rgba(P.rim, 0.6); ctx.lineWidth = 1; ctx.stroke(); }
       if (P.accent) {
         ctx.strokeStyle = U.rgba(P.accent, 0.85);
         ctx.lineWidth = hr * 0.2;
@@ -267,7 +276,7 @@ ES.render = (function () {
       ctx.lineTo(hx + hr * 1.05, hy + hr * 0.9);
       ctx.closePath();
       ctx.fill();
-      if (P.rim) { ctx.strokeStyle = U.rgba('#8f6bff', 0.6); ctx.lineWidth = 1; ctx.stroke(); }
+      if (P.rim) { ctx.strokeStyle = U.rgba(P.rim, 0.6); ctx.lineWidth = 1; ctx.stroke(); }
       ctx.strokeStyle = '#05040a';
       ctx.lineWidth = hr * 0.25;
       ctx.beginPath();
@@ -405,7 +414,7 @@ ES.render = (function () {
       const bx = h.x - r * 0.65 + Math.cos(1.05) * r, by = h.y + Math.sin(1.05) * r;
       if (P.accent) { glow(ctx, tx, ty, H * 0.1, P.accent, 0.6); glow(ctx, bx, by, H * 0.1, P.accent, 0.6); }
       const pull = other && pose.atk > 0 && (1 - pose.atk) < 0.55 ? other : { x: tx - r * 0.05, y: h.y };
-      ctx.strokeStyle = P.rim ? U.rgba('#b49bff', 0.8) : 'rgba(235,235,235,0.7)';
+      ctx.strokeStyle = P.rim ? U.rgba(P.rimL, 0.8) : 'rgba(235,235,235,0.7)';
       ctx.lineWidth = 0.8;
       ctx.beginPath();
       ctx.moveTo(tx, ty); ctx.lineTo(pull.x, pull.y); ctx.lineTo(bx, by);
@@ -438,7 +447,7 @@ ES.render = (function () {
       ctx.lineTo(h.x - w * 0.3, h.y + hh * 0.3);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = P.rim ? U.rgba('#8f6bff', 0.8) : 'rgba(0,0,0,0.35)';
+      ctx.strokeStyle = P.rim ? U.rgba(P.rim, 0.8) : 'rgba(0,0,0,0.35)';
       ctx.lineWidth = 1.2;
       ctx.stroke();
       ctx.fillStyle = P.rim ? '#7fdcff' : (P.accent || '#8d6e63');
@@ -464,7 +473,7 @@ ES.render = (function () {
       ctx.lineTo(-w / 2, len * 0.88);
       ctx.closePath();
       ctx.fill();
-      if (P.rim) { ctx.strokeStyle = U.rgba('#a68bff', 0.8); ctx.lineWidth = 0.8; ctx.stroke(); }
+      if (P.rim) { ctx.strokeStyle = U.rgba(P.rimL, 0.8); ctx.lineWidth = 0.8; ctx.stroke(); }
       ctx.strokeStyle = kind === 'greatsword' && P.accent ? P.accent : P.dark;
       ctx.lineWidth = H * 0.035;
       ctx.beginPath();
@@ -550,7 +559,7 @@ ES.render = (function () {
     ctx.beginPath();
     ctx.ellipse(0, by, L * (bear ? 0.42 : 0.4), L * (bear ? 0.25 : 0.16), 0, 0, Math.PI * 2);
     ctx.fill();
-    if (P.rim) { ctx.strokeStyle = U.rgba('#8f6bff', 0.6); ctx.lineWidth = 1; ctx.stroke(); }
+    if (P.rim) { ctx.strokeStyle = U.rgba(P.rim, 0.6); ctx.lineWidth = 1; ctx.stroke(); }
     if (a.mane) {
       ctx.fillStyle = P.dark;
       for (let i = 0; i < 6; i++) {
@@ -566,7 +575,7 @@ ES.render = (function () {
     const tiger = a.kind === 'tiger';
     if (a.stripes) {
       // Rayas del tigre blanco
-      ctx.strokeStyle = P.rim ? U.rgba('#8f6bff', 0.5) : a.stripes;
+      ctx.strokeStyle = P.rim ? U.rgba(P.rim, 0.5) : a.stripes;
       ctx.lineWidth = L * 0.035;
       for (let i = 0; i < 5; i++) {
         const x = -L * 0.26 + i * L * 0.12;
@@ -610,7 +619,7 @@ ES.render = (function () {
         ctx.fill();
       }
       ctx.beginPath(); ctx.arc(hx, hy, r, 0, Math.PI * 2); ctx.fill();
-      if (P.rim) { ctx.strokeStyle = U.rgba('#8f6bff', 0.6); ctx.lineWidth = 1; ctx.stroke(); }
+      if (P.rim) { ctx.strokeStyle = U.rgba(P.rim, 0.6); ctx.lineWidth = 1; ctx.stroke(); }
       if (pose.atk > 0) {
         ctx.fillStyle = P.rim ? '#9fe7ff' : '#f5f5f5';
         ctx.beginPath();
@@ -664,7 +673,7 @@ ES.render = (function () {
       ctx.beginPath(); ctx.ellipse(q.x, q.y - q.r * 0.45, q.r * 0.5, q.r * 0.25, 0, 0, Math.PI * 2); ctx.fill();
     }
     if (P.rim) {
-      ctx.strokeStyle = U.rgba('#8f6bff', 0.5); ctx.lineWidth = 1;
+      ctx.strokeStyle = U.rgba(P.rim, 0.5); ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y - pts[0].r);
       for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y - pts[i].r);
       ctx.stroke();
@@ -765,7 +774,7 @@ ES.render = (function () {
           ctx.beginPath(); ctx.moveTo(p.x - p.r * 0.5, p.y - p.r * 0.7); ctx.lineTo(p.x - p.r * 0.1, p.y - p.r * 1.75); ctx.lineTo(p.x + p.r * 0.3, p.y - p.r * 0.7); ctx.fill();
         }
       }
-      if (P.rim) { ctx.strokeStyle = U.rgba('#8f6bff', 0.5); ctx.lineWidth = 0.6; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke(); }
+      if (P.rim) { ctx.strokeStyle = U.rgba(P.rim, 0.5); ctx.lineWidth = 0.6; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke(); }
     }
     // pinzas de la cola
     const t = pts[N - 1];
@@ -899,11 +908,11 @@ ES.render = (function () {
     }
     ctx.fillStyle = P.shell;
     ctx.beginPath(); ctx.ellipse(-L * 0.3, -L * 0.3, L * (a.queen ? 0.36 : 0.22), L * (a.queen ? 0.2 : 0.15), -0.15, 0, Math.PI * 2); ctx.fill();
-    if (P.rim) { ctx.strokeStyle = U.rgba('#8f6bff', 0.6); ctx.lineWidth = 1; ctx.stroke(); }
+    if (P.rim) { ctx.strokeStyle = U.rgba(P.rim, 0.6); ctx.lineWidth = 1; ctx.stroke(); }
     ctx.beginPath(); ctx.ellipse(0, -L * 0.33, L * 0.13, L * 0.09, 0, 0, Math.PI * 2); ctx.fill();
     const hx = L * 0.21, hy = -L * 0.38;
     ctx.beginPath(); ctx.arc(hx, hy, L * 0.1, 0, Math.PI * 2); ctx.fill();
-    if (P.rim) { ctx.strokeStyle = U.rgba('#8f6bff', 0.6); ctx.lineWidth = 1; ctx.stroke(); }
+    if (P.rim) { ctx.strokeStyle = U.rgba(P.rim, 0.6); ctx.lineWidth = 1; ctx.stroke(); }
     // mandíbulas
     const open = pose.atk > 0 ? Math.sin((1 - pose.atk) * Math.PI) * 0.5 : 0.1;
     ctx.strokeStyle = P.rim ? '#9fe7ff' : '#d7ccc8';
@@ -932,388 +941,6 @@ ES.render = (function () {
     ctx.restore();
   }
 
-  /* ============================================================
-     Jinwoo: dibujo propio, más detallado que el muñeco genérico.
-     Pelo negro en punta con flequillo, abrigo largo de cuello alto,
-     dos dagas con filo azul, ojo que deja estela y aura de sombra.
-     `mono` = dibuja solo la silueta de un color (luz de contorno y
-     estelas de la Embestida).
-     ============================================================ */
-  const JW = { hair: '#0b0c14', shirt: '#2a3048', blade: '#1c2436', edge: '#62d3ff', aura: '#5b3fd9' };
-
-  function drawJinwoo(ctx, a, P, pose, mono) {
-    const H = 44 * (a.height || 1);
-    const st = pose.moving ? 1 : 0.12;
-    const sw = Math.sin(pose.walk);
-    const bob = pose.moving ? Math.abs(Math.sin(pose.walk)) * H * 0.025 : Math.sin(pose.time * 2 + 1) * H * 0.01;
-    const hipY = -H * 0.47 - bob, waistY = -H * 0.57 - bob, shY = -H * 0.79 - bob;
-    const hr = H * 0.095, hx = H * 0.025, headY = -H * 0.88 - bob;
-    const attacking = pose.atk > 0, p = 1 - pose.atk;
-    const hurt = pose.hurt;
-    // Aspecto según la clase: rango E (chaqueta), Nigromante (abrigo) o Monarca (abrigo con armadura)
-    const look = a.look || 'nigro', E = look === 'e', MON = look === 'monarca';
-    const edge = E && a.blade === 'daga' ? '#b8c4d6' : a.edge || JW.edge;
-    const C = mono
-      ? { skin: mono, coat: mono, coat2: mono, dark: mono, shirt: mono, hair: mono, blade: mono, legF: mono, legB: mono, edge: mono, arm: mono }
-      : {
-        skin: P.skin, coat: P.cloth, coat2: P.cloth2, dark: P.dark, blade: JW.blade, edge: edge,
-        shirt: hurt ? '#d6d9e6' : E ? '#d5d9e2' : JW.shirt, hair: hurt ? '#c9cbe0' : JW.hair,
-        legF: hurt ? P.cloth2 : E ? '#33435f' : '#262b3d', legB: hurt ? P.dark : E ? '#222d44' : '#161a28',
-        arm: MON && !hurt ? '#1d1830' : P.cloth2
-      };
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
-    // Aura de sombra a los pies (humo morado que sube). En rango E todavía no tiene.
-    if (!mono && !E) {
-      const n = MON ? 5 : 3;
-      glow(ctx, 0, -H * (MON ? 0.42 : 0.3), H * (MON ? 1.0 : 0.6), MON ? '#7a2cff' : JW.aura, (MON ? 0.3 : 0.2) + Math.sin(pose.time * 3) * 0.04);
-      ctx.fillStyle = MON ? 'rgba(84, 24, 170, 0.42)' : 'rgba(52, 24, 128, 0.38)';
-      for (let i = 0; i < n; i++) {
-        const ph = pose.time * (MON ? 2.1 : 1.6) + i * 2.1 + pose.seed;
-        const x = (i - (n - 1) / 2) * H * (MON ? 0.11 : 0.13) + Math.sin(ph) * H * 0.03;
-        const top = -H * (MON ? 0.42 + 0.18 * Math.sin(ph * 0.7) : 0.22 + 0.1 * Math.sin(ph * 0.7));
-        ctx.beginPath();
-        ctx.moveTo(x - H * 0.05, 0);
-        ctx.quadraticCurveTo(x - H * 0.06, top * 0.5, x + Math.sin(ph * 1.3) * H * 0.06, top);
-        ctx.quadraticCurveTo(x + H * 0.05, top * 0.5, x + H * 0.05, 0);
-        ctx.closePath();
-        ctx.fill();
-      }
-    }
-
-    // Brazos según el arma: puños (guardia y directos), una daga (tajo con la derecha y
-    // directo con la izquierda) o dos dagas (tajos alternos). En reposo, listos.
-    // Los brazos sin daga van doblados en guardia (puños a la altura de la cara)
-    // y se estiran al soltar el directo: bentF / bentB = [brazo, antebrazo].
-    const blades = a.blades == null ? 2 : a.blades;
-    let back = -sw * 0.5 * st + 0.1;
-    let front = sw * 0.5 * st + 0.25;
-    let bentF = null, bentB = null;
-    const g = Math.sin(pose.time * 2.4) * 0.05 + (pose.moving ? sw * 0.08 : 0);
-    const guard = function (u, f, k) { return [U.lerp(u, 1.52, k), U.lerp(f, 1.58, k)]; };
-    if (blades < 2) bentB = guard(0.25 - g, 2.45, attacking && pose.alt ? punchK(p) : 0);
-    if (!blades) bentF = guard(0.42 + g, 2.7, attacking && !pose.alt ? punchK(p) : 0);
-    if (attacking) {
-      if (pose.alt && blades === 2) back = swingAngle(p);
-      else if (!pose.alt && blades) front = swingAngle(p);
-    } else if (!pose.moving) { front = 0.4 + Math.sin(pose.time * 2) * 0.03; back = 0.05; }
-    const armW = H * 0.068, L = H * 0.33;
-    const shB = { x: -H * 0.04, y: shY + H * 0.04 }, shF = { x: H * 0.04, y: shY + H * 0.04 };
-
-    // Faldón trasero del abrigo: ondea más al correr (la chaqueta de rango E no tiene)
-    const f = st * (0.65 + 0.35 * Math.sin(pose.walk * 2)) + Math.sin(pose.time * 3 + 1) * 0.08;
-    const tail = H * (MON ? 0.07 + 0.18 * f : 0.04 + 0.14 * f);
-    if (!E) {
-      const low = MON ? -H * 0.09 : -H * 0.15;
-      ctx.fillStyle = C.coat2;
-      ctx.beginPath();
-      ctx.moveTo(-H * 0.09, shY + H * 0.06);
-      ctx.lineTo(-H * 0.12, waistY);
-      ctx.lineTo(-H * 0.15 - tail, low - f * H * 0.05);
-      ctx.lineTo(-H * 0.06 - tail * 0.5, low - H * 0.04);
-      ctx.lineTo(H * 0.02, low - H * 0.02);
-      ctx.lineTo(H * 0.06, waistY);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // Brazo trasero: daga del revés si lleva dos; si no, el puño
-    const hB = bentB ? jArm2(ctx, shB, bentB[0], bentB[1], L, C.dark, armW) : jArm(ctx, shB, back, L, C.dark, armW);
-    if (blades === 2) jDagger(ctx, hB, back, H, C, true, mono, attacking && pose.alt, p);
-    jHand(ctx, hB, armW * (blades === 2 ? 1 : 1.25), C.skin);
-
-    // Pierna trasera
-    leg(ctx, -1, pose, H, 0.82, st, hipY, C.legB);
-
-    // Cuello
-    ctx.fillStyle = C.skin;
-    ctx.fillRect(hx - H * 0.02, headY + hr * 0.5, H * 0.04, shY - headY - hr * 0.2);
-
-    // Torso del abrigo (hombros anchos, cintura estrecha)
-    ctx.fillStyle = C.coat;
-    ctx.beginPath();
-    ctx.moveTo(-H * 0.09, hipY + H * 0.02);
-    ctx.lineTo(-H * 0.125, shY + H * 0.01);
-    ctx.lineTo(-H * 0.03, shY - H * 0.025);
-    ctx.lineTo(H * 0.06, shY - H * 0.015);
-    ctx.lineTo(H * 0.125, shY + H * 0.02);
-    ctx.lineTo(H * 0.1, waistY);
-    ctx.lineTo(H * 0.09, hipY + H * 0.02);
-    ctx.closePath();
-    ctx.fill();
-    // Camiseta oscura que asoma por el abrigo abierto
-    ctx.fillStyle = C.shirt;
-    ctx.beginPath();
-    ctx.moveTo(H * 0.035, shY - H * 0.005);
-    ctx.lineTo(H * 0.08, shY + H * 0.01);
-    ctx.lineTo(H * 0.085, waistY + H * 0.03);
-    ctx.lineTo(H * 0.055, waistY + H * 0.03);
-    ctx.closePath();
-    ctx.fill();
-    if (E) {
-      // Capucha de la chaqueta caída sobre la espalda
-      ctx.fillStyle = C.coat2;
-      ctx.beginPath();
-      ctx.ellipse(-H * 0.07, shY - H * 0.01, H * 0.06, H * 0.035, -0.3, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      // Cuello alto del abrigo
-      ctx.fillStyle = C.coat2;
-      ctx.beginPath();
-      ctx.moveTo(-H * 0.07, shY + H * 0.01);
-      ctx.lineTo(-H * 0.05, shY - H * 0.085);
-      ctx.lineTo(H * 0.005, shY - H * 0.035);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = C.coat;
-      ctx.beginPath();
-      ctx.moveTo(H * 0.04, shY - H * 0.01);
-      ctx.lineTo(H * 0.075, shY - H * 0.07);
-      ctx.lineTo(H * 0.1, shY + H * 0.06);
-      ctx.closePath();
-      ctx.fill();
-    }
-    if (MON && !mono) {
-      // Peto de armadura negra con filos morados
-      ctx.fillStyle = '#1a1528';
-      ctx.beginPath();
-      ctx.moveTo(-H * 0.07, shY + H * 0.03);
-      ctx.lineTo(H * 0.06, shY + H * 0.02);
-      ctx.lineTo(H * 0.075, waistY);
-      ctx.lineTo(-H * 0.075, waistY + H * 0.01);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(176, 100, 255, 0.75)';
-      ctx.lineWidth = H * 0.01;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(-H * 0.06, shY + H * 0.1); ctx.lineTo(H * 0.06, shY + H * 0.09);
-      ctx.moveTo(-H * 0.065, shY + H * 0.16); ctx.lineTo(H * 0.068, shY + H * 0.15);
-      ctx.stroke();
-    }
-
-    // Pierna delantera
-    leg(ctx, 1, pose, H, 0.82, st, hipY, C.legF);
-
-    // Faldón delantero (tapa el muslo, como un abrigo largo)
-    const flap = Math.sin(pose.walk * 2 + 1) * H * 0.03 * st;
-    if (!E) {
-      ctx.fillStyle = C.coat;
-      ctx.beginPath();
-      ctx.moveTo(H * 0.1, waistY);
-      ctx.lineTo(H * 0.12 + flap, MON ? -H * 0.15 : -H * 0.21);
-      ctx.lineTo(H * 0.01 + flap * 0.5, MON ? -H * 0.12 : -H * 0.18);
-      ctx.lineTo(-H * 0.05, hipY);
-      ctx.closePath();
-      ctx.fill();
-    }
-    if (E && !mono) {
-      // Cremallera de la chaqueta y bajo recto a la cintura
-      ctx.strokeStyle = 'rgba(200, 210, 230, 0.55)';
-      ctx.lineWidth = H * 0.01;
-      ctx.beginPath();
-      ctx.moveTo(H * 0.06, shY + H * 0.01);
-      ctx.lineTo(H * 0.075, hipY + H * 0.01);
-      ctx.stroke();
-      ctx.fillStyle = C.coat2;
-      ctx.fillRect(-H * 0.1, hipY - H * 0.005, H * 0.2, H * 0.03);
-    } else if (!mono) {
-      // Cinturón y borde de la solapa (dan forma al abrigo negro)
-      ctx.fillStyle = '#0a0b12';
-      ctx.fillRect(-H * 0.1, waistY + H * 0.035, H * 0.2, H * 0.03);
-      ctx.fillStyle = '#8f9bc4';
-      ctx.fillRect(H * 0.055, waistY + H * 0.037, H * 0.025, H * 0.026);
-      ctx.strokeStyle = 'rgba(96, 110, 170, 0.7)';
-      ctx.lineWidth = H * 0.012;
-      ctx.beginPath();
-      ctx.moveTo(H * 0.075, shY - H * 0.07);
-      ctx.lineTo(H * 0.1, shY + H * 0.06);
-      ctx.lineTo(H * 0.095, waistY + H * 0.03);
-      ctx.lineTo(H * 0.12 + flap, -H * 0.21);
-      ctx.stroke();
-    }
-
-    // Cabeza: cráneo y mandíbula afilada hacia delante
-    ctx.fillStyle = C.skin;
-    ctx.beginPath();
-    ctx.arc(hx, headY, hr, Math.PI * 0.55, Math.PI * 2.05);
-    ctx.lineTo(hx + hr * 0.95, headY + hr * 0.35);
-    ctx.lineTo(hx + hr * 0.62, headY + hr * 1.08);
-    ctx.lineTo(hx + hr * 0.1, headY + hr * 1.0);
-    ctx.closePath();
-    ctx.fill();
-
-    // Pelo negro en punta con flequillo
-    ctx.fillStyle = C.hair;
-    ctx.beginPath();
-    // Flequillo que cae sobre la frente, mechones hacia la nuca y volumen arriba (sin «corona» de pinchos)
-    const HP = [[1.14, 0.06], [0.92, -0.34], [0.8, 0.2], [0.58, -0.3], [0.38, 0.24], [0.16, -0.14], [-0.08, 0.58],
-      [-0.3, 0.06], [-0.62, 0.9], [-0.8, 0.32], [-1.24, 0.66], [-1.08, 0.02], [-1.38, -0.24], [-1.06, -0.6],
-      [-1.06, -1.0], [-0.58, -1.14], [-0.34, -1.36], [0.06, -1.2], [0.46, -1.32], [0.72, -1.04], [1.18, -0.98],
-      [1.02, -0.64], [1.34, -0.44]];
-    for (let i = 0; i < HP.length; i++) {
-      const x = hx + HP[i][0] * hr, y = headY + HP[i][1] * hr;
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    }
-    ctx.closePath();
-    ctx.fill();
-    if (mono) {
-      jArmFront();
-      return;
-    }
-    // Brillo azulado del pelo
-    ctx.strokeStyle = 'rgba(120, 150, 255, 0.35)';
-    ctx.lineWidth = hr * 0.16;
-    ctx.beginPath();
-    ctx.moveTo(hx - hr * 0.7, headY - hr * 0.75);
-    ctx.quadraticCurveTo(hx - hr * 0.1, headY - hr * 1.15, hx + hr * 0.5, headY - hr * 0.85);
-    ctx.stroke();
-
-    // Ojo azul brillante con estela (la marca del Monarca)
-    const ex = hx + hr * 0.62, ey = headY + hr * 0.22;
-    ctx.strokeStyle = C.hair;                       // ceja afilada
-    ctx.lineWidth = hr * 0.13;
-    ctx.beginPath();
-    ctx.moveTo(ex - hr * 0.28, ey - hr * 0.2);
-    ctx.lineTo(ex + hr * 0.26, ey - hr * 0.3);
-    ctx.stroke();
-    // En rango E el ojo todavía no brilla ni deja estela
-    const trail = E ? 0 : attacking ? 1 : pose.moving ? 0.75 : 0.3;
-    const op = ctx.globalCompositeOperation;
-    ctx.globalCompositeOperation = 'lighter';
-    for (let i = 1; i < 7 && trail > 0; i++) {
-      const k = 1 - i / 7;
-      ctx.strokeStyle = U.rgba(P.eye, 0.65 * k * trail);
-      ctx.lineWidth = hr * 0.24 * k;
-      ctx.beginPath();
-      ctx.moveTo(ex - (i - 1) * hr * 0.42, ey + Math.sin(pose.time * 10 - (i - 1) * 0.9) * hr * 0.06 * (i - 1));
-      ctx.lineTo(ex - i * hr * 0.42, ey + Math.sin(pose.time * 10 - i * 0.9) * hr * 0.06 * i);
-      ctx.stroke();
-    }
-    ctx.globalCompositeOperation = op;
-    ctx.fillStyle = E ? '#2a2f3d' : MON ? '#f4e6ff' : '#eafcff';
-    ctx.beginPath();
-    ctx.moveTo(ex - hr * 0.22, ey);
-    ctx.lineTo(ex + hr * 0.2, ey - hr * 0.09);
-    ctx.lineTo(ex + hr * 0.12, ey + hr * 0.07);
-    ctx.closePath();
-    ctx.fill();
-    glow(ctx, ex, ey, hr * (MON ? 1.1 : 0.85), P.eye, E ? 0.15 : MON ? 0.8 : 0.6);
-
-    jArmFront();
-
-    // Brazo delantero con daga (se dibuja el último: queda por delante de todo)
-    function jArmFront() {
-      const hF = bentF ? jArm2(ctx, shF, bentF[0], bentF[1], L, C.arm, armW) : jArm(ctx, shF, front, L, C.arm, armW);
-      if (MON && !mono) {
-        // Hombrera y guantelete de la armadura del Monarca
-        ctx.fillStyle = '#1a1528';
-        ctx.beginPath();
-        ctx.ellipse(shF.x + H * 0.01, shF.y - H * 0.005, H * 0.075, H * 0.05, -0.25, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(176, 100, 255, 0.8)';
-        ctx.lineWidth = H * 0.01;
-        ctx.stroke();
-        ctx.fillStyle = '#2a2240';
-        ctx.beginPath(); ctx.arc(hF.x, hF.y, armW * 0.6, 0, Math.PI * 2); ctx.fill();
-      }
-      if (blades) jDagger(ctx, hF, front, H, C, false, mono, attacking && !pose.alt, p, shF, L);
-      else if (!mono && attacking && !pose.alt && p > 0.16 && p < 0.42) {
-        // estela corta del directo
-        ctx.strokeStyle = 'rgba(220, 235, 255, 0.45)';
-        ctx.lineWidth = armW * 0.9;
-        ctx.beginPath();
-        ctx.moveTo(hF.x - H * 0.14, hF.y + H * 0.01);
-        ctx.lineTo(hF.x - H * 0.02, hF.y);
-        ctx.stroke();
-      }
-      jHand(ctx, hF, armW * (blades ? 1 : 1.25), MON && !mono ? '#2a2240' : C.skin);
-    }
-  }
-
-  function jArm(ctx, sh, ang, len, color, w) {
-    const ex = sh.x + Math.sin(ang) * len * 0.5 - Math.cos(ang) * w * 0.35;
-    const ey = sh.y + Math.cos(ang) * len * 0.5 + Math.sin(ang) * w * 0.35;
-    const hx = sh.x + Math.sin(ang) * len, hy = sh.y + Math.cos(ang) * len;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = w;
-    ctx.beginPath();
-    ctx.moveTo(sh.x, sh.y);
-    ctx.lineTo(ex, ey);
-    ctx.lineTo(hx, hy);
-    ctx.stroke();
-    return { x: hx, y: hy };
-  }
-
-  /** Brazo con el codo doblado: a1 = ángulo del brazo, a2 = del antebrazo (0 = hacia abajo, π/2 = hacia delante). */
-  function jArm2(ctx, sh, a1, a2, len, color, w) {
-    const ex = sh.x + Math.sin(a1) * len * 0.5, ey = sh.y + Math.cos(a1) * len * 0.5;
-    const hx = ex + Math.sin(a2) * len * 0.5, hy = ey + Math.cos(a2) * len * 0.5;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = w;
-    ctx.beginPath();
-    ctx.moveTo(sh.x, sh.y);
-    ctx.lineTo(ex, ey);
-    ctx.lineTo(hx, hy);
-    ctx.stroke();
-    return { x: hx, y: hy };
-  }
-
-  function jHand(ctx, h, w, color) {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(h.x, h.y, w * 0.42, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  /** Daga de filo azul. `reverse` = agarrada del revés (hoja hacia abajo). */
-  function jDagger(ctx, h, ang, H, C, reverse, mono, swinging, p, sh, armLen) {
-    const len = H * 0.22, w = H * 0.04;
-    // Estela del tajo (solo el brazo que golpea, en mitad del giro)
-    if (!mono && swinging && sh && p > 0.25 && p < 0.8) {
-      const a0 = swingAngle(Math.max(0, p - 0.18)), a1 = swingAngle(p);
-      const R = armLen + len * 0.8;
-      const op = ctx.globalCompositeOperation;
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = U.rgba(C.edge, 0.55);
-      ctx.lineWidth = H * 0.06;
-      ctx.beginPath();
-      ctx.arc(sh.x, sh.y, R, Math.PI / 2 - a1, Math.PI / 2 - a0);
-      ctx.stroke();
-      ctx.globalCompositeOperation = op;
-    }
-    ctx.save();
-    ctx.translate(h.x, h.y);
-    ctx.rotate(-(ang + 1.1) + (reverse ? Math.PI : 0));
-    ctx.fillStyle = C.blade;
-    ctx.beginPath();
-    ctx.moveTo(-w / 2, 0);
-    ctx.lineTo(w / 2, 0);
-    ctx.lineTo(w * 0.35, len * 0.85);
-    ctx.lineTo(0, len);
-    ctx.lineTo(-w * 0.6, len * 0.7);
-    ctx.closePath();
-    ctx.fill();
-    if (!mono) {
-      ctx.strokeStyle = U.rgba(C.edge, 0.9);
-      ctx.lineWidth = 0.7;
-      ctx.beginPath();
-      ctx.moveTo(w / 2, 0);
-      ctx.lineTo(w * 0.35, len * 0.85);
-      ctx.lineTo(0, len);
-      ctx.stroke();
-      if (swinging) glow(ctx, 0, len * 0.8, H * 0.12, C.edge, 0.7);
-    }
-    ctx.strokeStyle = mono || '#3a3f55';          // guarda
-    ctx.lineWidth = H * 0.03;
-    ctx.beginPath();
-    ctx.moveTo(-w * 1.3, 0);
-    ctx.lineTo(w * 1.3, 0);
-    ctx.stroke();
-    ctx.restore();
-  }
-
   /* ---------- Guiverno (Kaisel y el jefe del castillo) ----------
      Volador: (0,0) queda bajo el vientre. Alas de membrana que baten,
      cuello largo, cola con punta de pica y mordisco en picado. */
@@ -1330,11 +957,11 @@ ES.render = (function () {
     const up = atk > 0 ? Math.max(0.8, (1 - f) / 2) : (1 - f) / 2;         // 1 = alas arriba
     const bodyY = -L * 0.42 + f * L * 0.025;
     const scale = P.skin;
-    const wingNear = shadow ? 'rgba(46,32,110,0.8)' : U.rgba(P.cloth, 0.92);
-    const wingFar = shadow ? 'rgba(22,15,60,0.9)' : U.rgba(P.dark, 0.95);
+    const wingNear = shadow ? P.wingN : U.rgba(P.cloth, 0.92);
+    const wingFar = shadow ? P.wingF : U.rgba(P.dark, 0.95);
     const bone = shadow ? '#0a0716' : P.dark;
-    const horn = shadow ? SHADOW.metal : U.mix(P.dark, '#000000', 0.25);
-    const belly = shadow ? SHADOW.metal : U.mix(P.skin, P.accent || '#c08040', 0.45);
+    const horn = shadow ? P.belly : U.mix(P.dark, '#000000', 0.25);
+    const belly = shadow ? P.belly : U.mix(P.skin, P.accent || '#c08040', 0.45);
     const rimC = shadow ? U.rgba(P.rim, 0.7) : null;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -1475,22 +1102,33 @@ ES.render = (function () {
     wing(0, 0, wingNear, true);
   }
 
-  // Luz de contorno de Jinwoo según su aspecto: gris azulado en rango E, morado y azul después
+  // Luz de contorno de Jinwoo según su aspecto: gris azulado en rango E; después, del tono de
+  // sus sombras (azul oscuro; morado y azul cuando tiene el Orbe)
   const RIM = { e: ['#6f7c99', '#9fb0cc'], nigro: ['#6b4dff', '#3f7bff'], monarca: ['#8a3dff', '#c060ff'] };
+  const RIM_B = { e: RIM.e, nigro: ['#2f4dff', '#3f8bff'], monarca: ['#3a3dff', '#5f86ff'] };
 
   /** Dibuja una figura en (0,0) = sus pies, mirando a +x. */
   function drawFigure(ctx, art, shadow, hurt, pose, mono) {
-    const P = palette(art, shadow, hurt);
-    if (art.body === 'jinwoo') {
+    // Jinwoo y los cazadores aliados: dibujo «realista» de people.js
+    if (art.body === 'jinwoo' || art.who) {
+      const PPL = ES.people;
       pose.hurt = hurt;
-      if (mono) { drawJinwoo(ctx, art, P, pose, mono); return; }
+      // Igris y Tusk de sombra: el mismo dibujo con la paleta de sombra y un contorno de color
+      pose.shade = shadow ? tone : '';
+      pose.tone = tone;                                   // el aura de Jinwoo va con el tono de sus sombras
+      if (shadow && !mono) {
+        ctx.save(); ctx.translate(-0.9, -0.6); PPL.drawPerson(ctx, art, pose, SH().rim); ctx.restore();
+      }
+      if (mono || art.body !== 'jinwoo') { PPL.drawPerson(ctx, art, pose, mono || null); return; }
       // Luz de contorno: silueta de color detrás y arriba, para que el negro se lea en fondos oscuros
-      const rim = RIM[art.look] || RIM.nigro;
-      ctx.save(); ctx.translate(-0.9, -0.5); drawJinwoo(ctx, art, P, pose, rim[0]); ctx.restore();
-      ctx.save(); ctx.globalAlpha *= 0.55; ctx.translate(0.5, -0.7); drawJinwoo(ctx, art, P, pose, rim[1]); ctx.restore();
-      drawJinwoo(ctx, art, P, pose, null);
+      const RS = tone === 'p' ? RIM : RIM_B;
+      const rim = RS[art.look] || RS.nigro;
+      ctx.save(); ctx.translate(-0.9, -0.5); PPL.drawPerson(ctx, art, pose, rim[0]); ctx.restore();
+      ctx.save(); ctx.globalAlpha *= 0.55; ctx.translate(0.5, -0.7); PPL.drawPerson(ctx, art, pose, rim[1]); ctx.restore();
+      PPL.drawPerson(ctx, art, pose, null);
       return;
     }
+    const P = palette(art, shadow, hurt);
     if (art.body === 'beast') drawBeast(ctx, art, P, pose);
     else if (art.body === 'ant') drawAnt(ctx, art, P, pose);
     else if (art.body === 'wyvern') drawWyvern(ctx, art, P, pose);
@@ -1519,12 +1157,12 @@ ES.render = (function () {
     const sk = e.fly ? Math.max(0.45, 1 - lift / 90) : 1;
     // sombra en el suelo
     ctx.globalAlpha = alpha * (e.fly ? 0.75 : 1);
-    ctx.fillStyle = e.shadow ? 'rgba(110,70,255,0.28)' : 'rgba(0,0,0,0.4)';
+    ctx.fillStyle = e.shadow ? SH().ground : 'rgba(0,0,0,0.4)';
     ctx.beginPath();
     ctx.ellipse(e.x, fy + 1, e.r * 1.25 * sk * (e.fly ? 1.8 : 1), 3.2 * s * sk, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalAlpha = alpha;
-    if (e.shadow && !e.dead) glow(ctx, e.x, by - 18 * s, 26 * s, '#5b3fd9', 0.18);
+    if (e.shadow && !e.dead) glow(ctx, e.x, by - 18 * s, 26 * s, SH().glow, 0.18);
     if (e.ally && !e.dead) glow(ctx, e.x, by - 16 * s, 28 * s, '#ffd54f', 0.22 + Math.sin(time * 5) * 0.05);
     if (e.boss && !e.dead) glow(ctx, e.x, by - 26 * s, 46 * s, e.frenzy ? '#ff1744' : '#ff5252', 0.16 + Math.sin(time * 4) * 0.05);
     if (e.vulnT > 0 && !e.dead) glow(ctx, e.x, by - 18 * s, 22 * s, '#ff1744', 0.25);
@@ -1542,13 +1180,22 @@ ES.render = (function () {
     ctx.scale(e.dir * s, s);
     if (rot) ctx.rotate(rot);
     const pose = { walk: e.walk, moving: e.moving && !e.dead, atk: e.dead ? 0 : e.atkAnim, alt: e.alt, time: time, seed: e.id };
+    if (e.art.body === 'jinwoo' || e.art.who) {
+      // Paso suave entre guardia y carrera (sin saltos al arrancar o pararse)
+      const dt = U.clamp(time - (e.rbT == null ? time : e.rbT), 0, 0.1);
+      const want = pose.moving ? 1 : 0;
+      e.rbT = time;
+      e.rb = e.rb == null ? want : e.rb + (want - e.rb) * Math.min(1, dt * 9);
+      pose.blend = e.rb;
+      pose.scale = s;                                   // para que los pies no patinen
+    }
     // Embestida de Jinwoo: siluetas moradas que se quedan atrás
     if (e.hero && e.dashT > 0 && !e.dead) {
       for (let k = 3; k >= 1; k--) {
         ctx.save();
         ctx.globalAlpha = alpha * 0.4 * (1 - k / 4);
         ctx.translate(-k * 9, 0);
-        drawFigure(ctx, e.art, false, false, pose, '#6b4dff');
+        drawFigure(ctx, e.art, false, false, pose, SH().main);
         ctx.restore();
       }
     }
@@ -1557,7 +1204,7 @@ ES.render = (function () {
 
     // cadáver que se puede alzar: unas volutas moradas
     if (e.dead && e.side === 'E' && e.corpseT > 0 && !e.boss && B.skills.indexOf('levantate') >= 0) {
-      glow(ctx, e.x - e.dir * 10 * s, fy - 6, 14 + Math.sin(time * 5 + e.id) * 3, '#7c4dff', 0.45 * alpha);
+      glow(ctx, e.x - e.dir * 10 * s, fy - 6, 14 + Math.sin(time * 5 + e.id) * 3, SH().deep, 0.45 * alpha);
     }
     ctx.globalAlpha = 1;
 
@@ -1585,7 +1232,7 @@ ES.render = (function () {
       const w = 22 * Math.min(1.6, s), y = by - 52 * s - (e.art.body === 'human' ? 0 : -10 * s);
       ctx.fillStyle = 'rgba(0,0,0,0.6)';
       ctx.fillRect(e.x - w / 2, y, w, 3);
-      ctx.fillStyle = e.side === 'A' ? '#9b6bff' : '#ff4d5e';
+      ctx.fillStyle = e.side === 'A' ? SH().bar : '#ff4d5e';
       ctx.fillRect(e.x - w / 2, y, w * Math.max(0, e.hp / e.maxHp), 3);
     }
   }
@@ -1657,8 +1304,10 @@ ES.render = (function () {
     }
     const motes = [];
     for (let i = 0; i < 26; i++) motes.push({ x: rnd(), y: rnd(), s: 0.5 + rnd() * 1.5, v: 0.2 + rnd() * 0.8, p: rnd() * 6 });
-    scene = { key: B.L.id, far: far, mid: mid, near: near, motes: motes };
+    scene = { key: sceneKey(B), far: far, mid: mid, near: near, motes: motes };
   }
+  /** En el portal infinito el decorado cambia con cada portal de la rotación. */
+  function sceneKey(B) { return B.L.id + ':' + (B.themeId || ''); }
 
   function drawShapes(ctx, list, time) {
     for (let i = 0; i < list.length; i++) {
@@ -1922,17 +1571,38 @@ ES.render = (function () {
       const k = Math.min(1, p.t / p.T);
       const dx = p.tx - p.x0, dy = (p.ty - p.y0) - p.arc * 4 * (1 - 2 * k);
       const ang = Math.atan2(dy, dx);
-      if (p.kind === 'arrow' || p.kind === 'dagger') {
+      if (p.kind === 'dagger') {
+        // Mano del Gobernante: la daga vuela de punta (y vuelve de punta hacia Jinwoo), con estela
         ctx.save();
         ctx.translate(p.x, y);
         ctx.rotate(ang);
-        ctx.strokeStyle = p.kind === 'dagger' ? '#dff3ff' : p.side === 'A' ? '#c3b0ff' : '#e0d0c0';
-        ctx.lineWidth = p.kind === 'dagger' ? 2 : 1.4;
+        const ec = p.color || '#dff3ff';
+        ctx.strokeStyle = U.rgba(ec, 0.35); ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(-18, 0); ctx.lineTo(-6, 0); ctx.stroke();
+        ctx.fillStyle = '#e8eef6';                                   // hoja
+        ctx.beginPath(); ctx.moveTo(7, 0); ctx.lineTo(-1, -1.8); ctx.lineTo(-1, 1.8); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = '#3a2f28'; ctx.lineWidth = 2;               // guarda y mango
+        ctx.beginPath(); ctx.moveTo(-1, -3); ctx.lineTo(-1, 3); ctx.moveTo(-1, 0); ctx.lineTo(-5, 0); ctx.stroke();
+        ctx.restore();
+        glow(ctx, p.x, y, 9, ec, 0.6);
+      } else if (p.kind === 'arrow') {
+        ctx.save();
+        ctx.translate(p.x, y);
+        ctx.rotate(ang);
+        ctx.strokeStyle = p.side === 'A' ? SH().arrow : '#e0d0c0';
+        ctx.lineWidth = 1.4;
         ctx.beginPath(); ctx.moveTo(-10, 0); ctx.lineTo(2, 0); ctx.stroke();
         ctx.restore();
-        if (p.kind === 'dagger') glow(ctx, p.x, y, 8, '#5ad1ff', 0.5);
+      } else if (p.kind === 'orb') {
+        // Orbe de la Avaricia: esfera roja con un núcleo que late
+        const pulse = 0.85 + Math.sin(p.t * 30) * 0.15;
+        glow(ctx, p.x, y, 26 * pulse, p.color || '#ff2d55', 0.95);
+        ctx.fillStyle = '#ffd6de';
+        ctx.beginPath(); ctx.arc(p.x, y, 4.5, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = U.rgba('#ff8aa8', 0.7); ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(p.x, y, 8 * pulse, p.t * 9, p.t * 9 + 4); ctx.stroke();
       } else if (p.kind === 'fireball') {
-        const c = p.side === 'A' ? '#9b6bff' : '#ff6d00';
+        const c = p.side === 'A' ? SH().main : '#ff6d00';
         glow(ctx, p.x, y, 16, c, 0.9);
         ctx.fillStyle = '#fff3e0';
         ctx.beginPath(); ctx.arc(p.x, y, 3, 0, Math.PI * 2); ctx.fill();
@@ -2018,7 +1688,7 @@ ES.render = (function () {
         ctx.lineWidth = 2;
         ctx.beginPath(); ctx.ellipse(f.x, f.y, f.r * k, f.r * k * 0.4, 0, 0, Math.PI * 2); ctx.stroke();
       } else if (f.kind === 'ghost') {
-        ctx.fillStyle = U.rgba('#7c4dff', a * 0.35);
+        ctx.fillStyle = U.rgba(SH().deep, a * 0.35);
         ctx.beginPath(); ctx.ellipse(f.x, f.y - 22, 9, 22, 0, 0, Math.PI * 2); ctx.fill();
       } else if (f.kind === 'wave') {
         const x = f.x + f.dir * f.r * U.easeOut(k);
@@ -2121,7 +1791,8 @@ ES.render = (function () {
    * Devuelve viewW (ancho visible en unidades del mundo) para la app.
    */
   function draw(ctx, B, cw, ch, dt, time) {
-    if (!scene || scene.key !== B.L.id) buildScene(B);
+    if (!scene || scene.key !== sceneKey(B)) buildScene(B);
+    setTone(B.orb);                                        // sombras azul oscuro; moradas con el Orbe
     const scale = ch / VIEW_H;
     const viewW = cw / scale;
 
@@ -2208,7 +1879,51 @@ ES.render = (function () {
       ctx.fillStyle = g2;
       ctx.fillRect(cw * 0.88, 0, cw * 0.12, ch);
     }
+    leakWarning(ctx, B, camX, scale, cw, ch, time);
     return viewW;
+  }
+
+  /**
+   * Aviso de enemigos colados: si hay enemigos fuera de la pantalla por la izquierda
+   * (camino de la base), una flecha roja late en el borde con cuántos son.
+   * Cuanto más cerca de la base, más fuerte y más rápido late.
+   */
+  function leakWarning(ctx, B, camX, scale, cw, ch, time) {
+    let n = 0, near = Infinity;
+    for (let i = 0; i < B.ents.length; i++) {
+      const e = B.ents[i];
+      if (e.dead || e.side === 'A' || e.hp <= 0) continue;
+      if (e.x < camX + 6) { n++; if (e.x < near) near = e.x; }
+    }
+    if (!n) return;
+    const span = Math.max(80, camX - B.BASE_X);
+    const k = U.clamp(1 - (near - B.BASE_X) / span, 0, 1);        // 0 = recién colado, 1 = en la base
+    const beat = 0.5 + 0.5 * Math.sin(time * (5 + k * 7));
+    const a = 0.55 + 0.35 * beat;
+    const u = Math.max(1, ch / 420);
+    const x = 12 * u, y = ch * 0.42;
+    const g = ctx.createRadialGradient(0, y, 0, 0, y, 80 * u);
+    g.addColorStop(0, 'rgba(255,30,50,' + (0.3 + 0.35 * k) * a + ')');
+    g.addColorStop(1, 'rgba(255,30,50,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, y - 80 * u, 80 * u, 160 * u);
+    ctx.save();
+    ctx.translate(x - beat * 3 * u, y);
+    ctx.fillStyle = 'rgba(255,' + Math.round(80 - 50 * k) + ',' + Math.round(90 - 60 * k) + ',' + a + ')';
+    ctx.beginPath();
+    ctx.moveTo(0, 0); ctx.lineTo(18 * u, -16 * u); ctx.lineTo(18 * u, -7 * u); ctx.lineTo(34 * u, -7 * u);
+    ctx.lineTo(34 * u, 7 * u); ctx.lineTo(18 * u, 7 * u); ctx.lineTo(18 * u, 16 * u); ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 1.5 * u; ctx.stroke();
+    ctx.restore();
+    ctx.font = '700 ' + Math.round(13 * u) + 'px system-ui, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3 * u; ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+    const txt = n > 1 ? '×' + n : '¡1!';
+    ctx.strokeText(txt, x + 26 * u, y + 26 * u);
+    ctx.fillStyle = '#ffd2d6';
+    ctx.fillText(txt, x + 26 * u, y + 26 * u);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   }
 
   /** Minimapa del carril: base, Puerta, cazador, aliados y enemigos. */
@@ -2227,7 +1942,7 @@ ES.render = (function () {
     for (let i = 0; i < B.ents.length; i++) {
       const e = B.ents[i];
       if (e.dead || e.hero) continue;
-      ctx.fillStyle = e.ally ? '#ffd54f' : e.side === 'A' ? '#a98bff' : e.boss ? '#ff1744' : '#ff7b7b';
+      ctx.fillStyle = e.ally ? '#ffd54f' : e.side === 'A' ? SH().bar : e.boss ? '#ff1744' : '#ff7b7b';
       const s = e.boss ? 5 : 3;
       ctx.fillRect(e.x * k - s / 2, h / 2 - s / 2 + (e.z - 0.5) * 4, s, s);
     }
@@ -2268,7 +1983,8 @@ ES.render = (function () {
       const nudge = art.body === 'jinwoo' ? 3 * s : art.body === 'human' || art.kind === 'king' ? -2 * s : -4 * s;
       ctx.translate(canvas.width / 2 + nudge, h * dpr * 0.96);
     }
-    if (shadow) glow(ctx, 0, -20 * s, 34 * s, '#5b3fd9', 0.35);
+    if (o.orb !== undefined) setTone(o.orb);
+    if (shadow) glow(ctx, 0, -20 * s, 34 * s, SH().glow, 0.35);
     ctx.scale(s, s);
     if (o.locked) ctx.globalAlpha = 0.35;
     // opts.pose permite ver otra postura (p. ej. a mitad de golpe) al revisar dibujos
@@ -2276,5 +1992,80 @@ ES.render = (function () {
     ctx.globalAlpha = 1;
   }
 
-  return { VIEW_H: VIEW_H, draw: draw, drawMinimap: drawMinimap, portrait: portrait, resetScene: function () { scene = null; } };
+  /**
+   * Busto de una sombra para las escenas (p. ej. al extraerla con «¡Levántate!»):
+   * la figura recortada por el pecho, con su humo y sus ojos, sobre un halo.
+   * Dibuja en un recuadro W×H con origen arriba a la izquierda.
+   */
+  function unitBust(ctx, art, W, H, t, orb) {
+    setTone(orb);
+    const T = SH();
+    ctx.save();
+    // Encuadre según la silueta real: los humanos, de pecho para arriba; las bestias, enteras
+    const b = artBox(art), bw = b.x1 - b.x0, bh = b.y1 - b.y0;
+    const human = art.body === 'human' || !!art.who;
+    glow(ctx, W / 2, H * 0.55, H * 0.6, T.glow, 0.5 + Math.sin(t * 2) * 0.08);
+    // humo que sube por detrás
+    for (let i = 0; i < 4; i++) {
+      const ph = t * 1.3 + i * 1.7;
+      ctx.fillStyle = U.rgba(i % 2 ? T.smoke1 : T.smoke2, 0.35);
+      ctx.beginPath();
+      ctx.ellipse(W * (0.25 + i * 0.17) + Math.sin(ph) * 6, H - ((ph * 18) % (H * 0.9)), H * 0.12, H * 0.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    let s;
+    if (human) {
+      // las figuras de people.js tienen proporciones reales: de pecho para arriba; las antiguas, casi enteras
+      s = (H * 0.9) / (bh * (art.who ? 0.6 : 0.85));
+      ctx.translate(W / 2, H * 0.07 - b.y0 * s);
+    } else {
+      s = Math.min((H * 0.84) / bh, (W * 0.92) / bw);
+      ctx.translate(W / 2 - (b.x0 + b.x1) / 2 * s, H * 0.93 - b.y1 * s);
+    }
+    ctx.scale(s, s);
+    drawFigure(ctx, art, true, false, { walk: t * 0.4, moving: false, atk: 0, time: t, seed: 3 });
+    ctx.restore();
+    // fundido por abajo para que el busto «salga» de la sombra
+    const f0 = human ? 0.7 : 0.86;
+    const g = ctx.createLinearGradient(0, H * f0, 0, H);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(1, U.rgba(T.cloth2 || '#000000', 0.95));
+    ctx.fillStyle = g;
+    ctx.fillRect(0, H * f0, W, H * (1 - f0));
+  }
+
+  /**
+   * Caja de la silueta de una figura en unidades del mundo (pies en y = 0, cara a +x).
+   * Se mide una vez pintándola en un lienzo aparte y se guarda.
+   */
+  const boxCache = new WeakMap();
+  function artBox(art) {
+    let b = boxCache.get(art);
+    if (b) return b;
+    const S = 3, cw = 480, ch = 420, oy = ch * 0.7;
+    b = { x0: -16, x1: 16, y0: -46, y1: 0 };
+    try {
+      const c = document.createElement('canvas');
+      c.width = cw; c.height = ch;
+      const x = c.getContext('2d');
+      x.translate(cw / 2, oy); x.scale(S, S);
+      drawFigure(x, art, true, false, { walk: 0, moving: false, atk: 0, time: 1.3, seed: 3 });
+      const d = x.getImageData(0, 0, cw, ch).data;
+      let x0 = cw, x1 = -1, y0 = ch, y1 = -1;
+      for (let yy = 0; yy < ch; yy += 2) {
+        for (let xx = 0; xx < cw; xx += 2) {
+          if (d[(yy * cw + xx) * 4 + 3] > 40) {
+            if (xx < x0) x0 = xx; if (xx > x1) x1 = xx;
+            if (yy < y0) y0 = yy; if (yy > y1) y1 = yy;
+          }
+        }
+      }
+      if (x1 > x0 && y1 > y0) b = { x0: (x0 - cw / 2) / S, x1: (x1 - cw / 2) / S, y0: (y0 - oy) / S, y1: (y1 - oy) / S };
+    } catch (e) { /* sin lienzo: caja por defecto */ }
+    boxCache.set(art, b);
+    return b;
+  }
+
+  return { VIEW_H: VIEW_H, draw: draw, drawMinimap: drawMinimap, portrait: portrait, unitBust: unitBust, setTone: setTone,
+    resetScene: function () { scene = null; } };
 })();

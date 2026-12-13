@@ -17,7 +17,11 @@ ES.battle = (function () {
   const CORPSE_TIME = 9, DROP_TIME = 14, POP_CAP = 30;
   // Voladores: altura de crucero y la que bajan al atacar (entonces sí les alcanza el cuerpo a cuerpo)
   const FLY_ALT = 46, DIVE_ALT = 18, ENGAGE_TIME = 1;
-  const PROJ_SPEED = { arrow: 520, fireball: 300, icebolt: 440, acid: 260, dagger: 700 };
+  const PROJ_SPEED = { arrow: 520, fireball: 300, icebolt: 440, acid: 260, dagger: 760, orb: 380 };
+  // Orbe de la Avaricia: con él, las sombras pasan de azul oscuro a moradas y pegan un 10 % más
+  const ORB_DMG = 1.1;
+  /** Colores de las sombras en esta batalla (azul oscuro o morado, ver D.shade). */
+  function SH() { return D.shade(B && B.orb); }
 
   const BASE = { isBase: true, x: BASE_X + 12, z: 0.5, r: 20, side: 'A', size: 2 };
 
@@ -55,7 +59,9 @@ ES.battle = (function () {
       pots[k] = { left: Math.min(have, D.POTIONS[k].perBattle), cd: 0, had: have > 0 };
     });
     B = {
-      L: L, theme: D.THEMES[L.theme], t: 0, phase: 'prep', phaseT: 3.5,
+      L: L, theme: D.THEMES[L.theme], themeId: L.theme, t: 0, phase: 'prep', phaseT: 3.5,
+      // Orbe de la Avaricia (piso 10): sombras moradas y más fuertes; sin él, azul oscuro
+      orb: !!(save.skills && save.skills.orbe),
       over: false, result: null,
       ents: [], projs: [], drops: [], parts: [], texts: [], fx: [], strikes: [],
       weapon: D.WEAPONS[save.weapon] || D.WEAPONS.punos, heroArt: D.heroArt(save.hero, save.weapon),
@@ -77,7 +83,8 @@ ES.battle = (function () {
       unitLvl: Object.assign({}, save.units),
       skills: save.loadout.slice(),
       unitCd: {}, skillCd: {},
-      waves: buildWaves(L), waveIdx: -1, waveT: 0, spawnIdx: 0,
+      // Portal de oleadas infinitas: las oleadas se crean al vuelo (ver endlessWave)
+      waves: L.endless ? [] : buildWaves(L), waveIdx: -1, waveT: 0, spawnIdx: 0, waveMult: 0, waveBossMult: 0,
       moveDir: 0, shake: 0, camX: 0, camHold: 0,
       boss: null, numbers: save.settings.numbers !== false,
       W: W, BASE_X: BASE_X, GATE_X: GATE_X, LANE_Y: LANE_Y, DEPTH: DEPTH
@@ -126,6 +133,48 @@ ES.battle = (function () {
     return waves;
   }
 
+  /**
+   * Portal de oleadas infinitas: la oleada n (desde 1). Cada tanda de 3 oleadas
+   * trae los enemigos de un portal (en el orden de D.ENDLESS.order) y la 3.ª, su
+   * jefe; cada 10 oleadas, un «gran jefe» (D.ENDLESS.finale). La dificultad crece
+   * con n, sea cual sea el portal: presupuesto y fuerza siguen una curva común.
+   */
+  function endlessWave(n) {
+    const E = D.ENDLESS;
+    const rnd = U.seeded(800 * 7919 + n * 131);
+    const cycle = Math.floor((n - 1) / 10), pos = (n - 1) % 10;
+    const mult = E.mult(n);
+    let pool, theme, boss = null, bossHome = 1, budget = E.budget(n), finale = false;
+    if (pos === 9) {
+      const F = E.finale[cycle % E.finale.length];
+      pool = F.pool; theme = F.theme; boss = F.boss; bossHome = F.home; finale = true;
+      budget *= 0.6;                                    // escolta más corta: el gran jefe es la prueba
+    } else {
+      const block = cycle * 3 + Math.floor(pos / 3);
+      const L = D.level(E.order[block % E.order.length]);
+      pool = L.pool; theme = L.theme;
+      if (pos % 3 === 2) { boss = L.boss; bossHome = L.mult; }
+    }
+    const list = [];
+    let pts = budget, guard = 0;
+    while (pts > 0.4 && guard++ < 300) {
+      const type = U.weighted(pool, rnd);
+      list.push(type);
+      pts -= D.ENEMIES[type].pts;
+    }
+    const dur = Math.min(26, 4 + list.length * 1.0);
+    const items = list.map(function (type, i) {
+      let at = (i + rnd() * 0.7) / list.length * dur;
+      if (D.ENEMIES[type].ranged) at = Math.min(dur, at + 1.5);
+      return { type: type, at: at };
+    });
+    if (boss) items.push({ type: boss, at: dur * 0.35, boss: true });
+    items.sort(function (a, b) { return a.at - b.at; });
+    // Los jefes salen con la fuerza de su Puerta, escalada a esta altura del portal
+    const bossMult = boss ? Math.max(0.8, mult / bossHome) * (finale ? 1.15 : 1) : 1;
+    return { items: items, dur: dur, theme: theme, mult: mult, bossMult: bossMult, boss: boss, finale: finale };
+  }
+
   function makeEnt(def, side, mult) {
     const m = mult || 1;
     const art = def.art || {};
@@ -164,7 +213,8 @@ ES.battle = (function () {
   function spawnEnemy(type, isBoss, x) {
     const def = D.ENEMIES[type];
     if (!def) return null;
-    const e = makeEnt(def, 'E', def.boss ? (B.L.bossMult || 1) : B.L.mult);
+    const wv = B.L.endless ? B.waves[B.waveIdx] : null;   // en el portal infinito, la fuerza va por oleada
+    const e = makeEnt(def, 'E', def.boss ? (wv ? wv.bossMult : B.L.bossMult || 1) : (wv ? wv.mult : B.L.mult));
     e.type = type;
     e.x = x != null ? Math.min(x, GATE_X - 10) : GATE_X - 20 - Math.random() * 10;
     if (def.anchor) { e.x = GATE_X - def.anchor; e.z = 0.5; }       // jefe que no se mueve
@@ -242,14 +292,16 @@ ES.battle = (function () {
         spawnEnemy(it.type, it.boss);
       }
       if (B.spawnIdx >= wv.items.length) {
-        if (B.waveIdx >= B.waves.length - 1) B.phase = 'final';
-        else { B.phase = 'gap'; B.phaseT = 9; }
+        if (!B.L.endless && B.waveIdx >= B.waves.length - 1) B.phase = 'final';
+        else { B.phase = 'gap'; B.phaseT = B.L.endless ? 7 : 9; }
       }
     } else if (B.phase === 'gap') {
       // Con muchos enemigos aún en pie la siguiente oleada se retrasa (hasta el
       // doble de espera): así las oleadas no se amontonan sin remedio.
       const alive = enemiesAlive();
-      B.phaseT -= alive > 8 ? dt * 0.5 : dt;
+      // En el portal infinito, con un jefe vivo la espera va mucho más lenta
+      const bossUp = B.L.endless && B.boss && !B.boss.dead;
+      B.phaseT -= bossUp ? dt * 0.3 : alive > 8 ? dt * 0.5 : dt;
       // Si el campo está limpio no tiene sentido esperar tanto.
       if (alive === 0 && B.phaseT > 2.5) B.phaseT = 2.5;
       if (B.phaseT <= 0) startWave(B.waveIdx + 1);
@@ -295,8 +347,17 @@ ES.battle = (function () {
   }
 
   function startWave(i) {
+    if (B.L.endless) {
+      if (!B.waves[i]) B.waves[i] = endlessWave(i + 1);
+      const wv = B.waves[i];
+      if (wv.theme !== B.themeId) { B.themeId = wv.theme; B.theme = D.THEMES[wv.theme]; }
+    }
     B.waveIdx = i; B.waveT = 0; B.spawnIdx = 0; B.phase = 'wave';
-    emit('wave', { n: i + 1, total: B.waves.length, last: i === B.waves.length - 1 });
+    const w = B.waves[i];
+    emit('wave', {
+      n: i + 1, total: B.L.endless ? 0 : B.waves.length, last: !B.L.endless && i === B.waves.length - 1,
+      endless: !!B.L.endless, theme: B.themeId, boss: w.boss ? D.ENEMIES[w.boss].name : '', finale: !!w.finale
+    });
   }
 
   /* ---------- Entidades ---------- */
@@ -428,7 +489,7 @@ ES.battle = (function () {
     } else {
       ES.audio.play(e.size > 1.3 || e.aoe ? 'heavy' : 'hit');
     }
-    sparks(t.x - e.dir * t.r * 0.5, y, e.side === 'A' ? '#b49bff' : '#ff8a65', crit ? 8 : 4);
+    sparks(t.x - e.dir * t.r * 0.5, y, e.side === 'A' ? SH().spark : '#ff8a65', crit ? 8 : 4);
   }
 
   /* ---------- Cazador ---------- */
@@ -462,24 +523,27 @@ ES.battle = (function () {
       h.rushT -= dt;
       if (h.rushT <= 0) { rushHit(h); h.rushN--; h.rushT = 0.085; }
     }
+    // Mano del Gobernante: las dagas salen una tras otra
+    if (h.throwQ && h.throwQ.length && !B.over) {
+      h.throwT -= dt;
+      if (h.throwT <= 0) {
+        const f = h.throwQ.shift();
+        if (!f.dead) throwDagger(h, f);
+        h.throwT = 0.08;
+      }
+    }
 
+    // Movimiento libre, como Ash en el original: Jinwoo atraviesa a los enemigos.
+    // Los que tiene delante y a su alcance le pegan; los que ya ha rebasado no se
+    // dan la vuelta (findTarget solo mira hacia delante) y siguen hacia la Barrera.
     const mv = B.over ? 0 : B.moveDir;
     h.moving = false;
     if (mv !== 0) {
       h.dir = mv;
-      let blocked = false;
-      for (let i = 0; i < B.ents.length; i++) {
-        const f = B.ents[i];
-        if (f.side !== 'E' || f.dead || f.riseT > 0 || f.fly) continue;   // por debajo de un volador se pasa
-        const dx = (f.x - h.x) * mv;
-        if (dx > -f.r && dx - f.r - h.r < 2) { blocked = true; break; }
-      }
-      if (!blocked) {
-        const sp = h.speed * SPEED * (h.slowT > 0 ? 0.6 : 1);
-        h.x = U.clamp(h.x + mv * sp * dt, BASE_X + 20, GATE_X - 40);
-        h.moving = true;
-        h.walk += dt * sp * 0.12;
-      }
+      const sp = h.speed * SPEED * (h.slowT > 0 ? 0.6 : 1);
+      h.x = U.clamp(h.x + mv * sp * dt, BASE_X + 20, GATE_X - 40);
+      h.moving = true;
+      h.walk += dt * sp * 0.12;
     }
 
     // Ataque automático, solo cuerpo a cuerpo (por ahora Jinwoo no hace daño a distancia).
@@ -525,6 +589,28 @@ ES.battle = (function () {
       else addFx('slash', f.x + U.rand(-6, 6), y, 0.16, { dir: h.alt ? h.dir : -h.dir, color: crit ? '#ffe066' : B.weapon.edge, r: 16 + Math.random() * 10 });
     });
     if (list.length) ES.audio.play(fist ? 'punch' : 'slash');
+  }
+
+  /**
+   * Mano del Gobernante: la daga sale disparada con telequinesis, se clava y
+   * vuelve sola a la mano de Jinwoo (la vuelta no hace daño).
+   */
+  function throwDagger(h, f) {
+    const crit = Math.random() < B.hs.crit;
+    shoot(h, f, h.dmg * 1.4 * (crit ? B.hs.critMult : 1), 'dagger', 0, crit);
+    const p = B.projs[B.projs.length - 1];
+    p.back = true; p.color = B.weapon.edge;
+    h.atkAnim = 1;
+    h.alt = !h.alt;
+  }
+  function returnDagger(p) {
+    const h = B.hero;
+    if (!h || h.dead) return;
+    const T = Math.max(0.15, Math.abs(h.x - p.tx) / PROJ_SPEED.dagger);
+    B.projs.push({
+      kind: 'dagger', side: 'A', src: h, target: h, x: p.tx, y: p.ty, x0: p.tx, y0: p.ty, tx: h.x, ty: -30,
+      z: p.tz, tz: h.z, T: T, t: 0, dmg: 0, aoe: 0, crit: false, arc: 0, color: p.color
+    });
   }
 
   /** Efectos del arma de Jinwoo al golpear: veneno (Kasaka) y rayo que salta (Baran). */
@@ -630,7 +716,8 @@ ES.battle = (function () {
       const def = t.def;
       dropItem('gold', t.x, Math.max(1, Math.round((def.gold || 1) * B.goldMult * (B.guard ? 2 : 1))));
       if (def.boss || Math.random() < 0.45) dropItem('mana', t.x + U.rand(-10, 10), def.mana || Math.round(3 + def.pts * 1.5));
-      t.corpseT = t.boss ? 999 : CORPSE_TIME;
+      // El cuerpo del jefe se queda para extraer su sombra (en el portal infinito no se extrae)
+      t.corpseT = t.boss && !B.L.endless ? 999 : CORPSE_TIME;
       gainXp(def.xp || 1);
       if (t.boss) {
         B.bossKills++;
@@ -700,7 +787,8 @@ ES.battle = (function () {
       dmg: dmg, aoe: aoe || 0, crit: !!crit,
       arc: kind === 'arrow' ? dist * 0.16 : kind === 'acid' ? dist * 0.3 : kind === 'fireball' ? dist * 0.06 : 0
     });
-    ES.audio.play(kind === 'fireball' ? 'fire' : kind === 'icebolt' ? 'ice' : kind === 'acid' ? 'fire' : 'arrow');
+    // Las dagas y el orbe de Jinwoo suenan una vez al lanzar la habilidad
+    if (kind !== 'dagger' && kind !== 'orb') ES.audio.play(kind === 'fireball' ? 'fire' : kind === 'icebolt' ? 'ice' : kind === 'acid' ? 'fire' : 'arrow');
   }
 
   function updateProjs(dt) {
@@ -712,9 +800,9 @@ ES.battle = (function () {
       p.x = U.lerp(p.x0, p.tx, k);
       p.y = U.lerp(p.y0, p.ty, k) - p.arc * 4 * k * (1 - k);
       p.zz = U.lerp(p.z, p.tz, k);
-      if (p.kind === 'fireball' || p.kind === 'acid' || p.kind === 'meteor') {
+      if (p.kind === 'fireball' || p.kind === 'acid' || p.kind === 'meteor' || p.kind === 'orb') {
         if (Math.random() < 0.6) part(p.x, LANE_Y + p.zz * DEPTH + p.y, U.rand(-20, 20), U.rand(-30, 0), 0.35,
-          p.color || (p.kind === 'acid' ? '#c6ff00' : (p.side === 'A' ? '#b388ff' : '#ff7043')), p.kind === 'meteor' ? 5 : 3, 'smoke');
+          p.color || (p.kind === 'acid' ? '#c6ff00' : (p.side === 'A' ? SH().light : '#ff7043')), p.kind === 'meteor' || p.kind === 'orb' ? 5 : 3, 'smoke');
       }
       if (k >= 1) { impact(p); B.projs.splice(i, 1); }
     }
@@ -722,11 +810,13 @@ ES.battle = (function () {
 
   function impact(p) {
     const y = LANE_Y + p.zz * DEPTH + p.y;
+    if (p.back) returnDagger(p);
     if (p.aoe) {
       aoeDamage(p.side, p.tx, p.aoe, p.dmg, p.src);
-      addFx('boom', p.tx, y, 0.4, { r: p.aoe, color: p.color || (p.kind === 'acid' ? '#aeea00' : p.side === 'A' ? '#9b6bff' : '#ff6d00') });
-      if (p.kind === 'meteor') { B.shake = Math.max(B.shake, 0.15); sparks(p.tx, y, '#ffab40', 8); }
-      ES.audio.play('fire');
+      addFx('boom', p.tx, y, p.kind === 'orb' ? 0.6 : 0.4, { r: p.aoe, color: p.color || (p.kind === 'acid' ? '#aeea00' : p.side === 'A' ? SH().main : '#ff6d00') });
+      if (p.kind === 'meteor' || p.kind === 'orb') { B.shake = Math.max(B.shake, 0.15); sparks(p.tx, y, p.kind === 'orb' ? '#ff8aa8' : '#ffab40', 8); }
+      if (p.kind === 'orb') addFx('ring', p.tx, y, 0.5, { color: '#ff2d55', r: p.aoe * 1.4 });
+      ES.audio.play(p.kind === 'orb' ? 'heavy' : 'fire');
       return;
     }
     if (p.dmg <= 0) return;                               // dagas de adorno
@@ -746,7 +836,7 @@ ES.battle = (function () {
     damage(t, p.dmg, p.src, p.crit);
     if (p.src && p.src.hero) heroOnHit(t, p.dmg);
     if (p.kind === 'icebolt') t.slowT = Math.max(t.slowT, 1.5);
-    sparks(t.x, y, p.kind === 'icebolt' ? '#80d8ff' : p.side === 'A' ? '#b49bff' : '#ffcc80', 3);
+    sparks(t.x, y, p.kind === 'icebolt' ? '#80d8ff' : p.kind === 'dagger' ? '#e8f4ff' : p.side === 'A' ? SH().spark : '#ffcc80', 3);
   }
 
   function updateSentinels(dt) {
@@ -764,7 +854,7 @@ ES.battle = (function () {
     if (!tgt) { b.sentT = 0.3; return; }
     b.sentT = Math.max(0.7, 1.6 - B.sentLvl * 0.06);
     const src = { x: BASE_X + 6, z: 0.2, dir: 1, side: 'A', size: 4.5, hero: false, def: {}, dead: false };
-    shoot(src, tgt, 6 + B.sentLvl * 4, 'arrow', 0);
+    shoot(src, tgt, (6 + B.sentLvl * 4) * (B.orb ? ORB_DMG : 1), 'arrow', 0);
   }
 
   /* ---------- Habilidades de jefe ---------- */
@@ -1052,10 +1142,11 @@ ES.battle = (function () {
     B.unitCd[id] = def.unique ? 1 : def.cd;
     const e = makeEnt(def, 'A', D.unitMult(B.unitLvl[id] || 1));
     e.unitId = id; e.unique = !!def.unique;
+    if (B.orb) e.dmg *= ORB_DMG;
     e.x = BASE_X + 34 + Math.random() * 10;
     e.riseT = 0.5;
     B.ents.push(e);
-    addFx('pillar', e.x, groundY(e), 0.6, { color: def.unique ? '#9b6bff' : '#6f5cff', r: 14 * e.size });
+    addFx('pillar', e.x, groundY(e), 0.6, { color: def.unique ? SH().pillarU : SH().pillar, r: 14 * e.size });
     smoke(e.x, groundY(e) - 6, def.unique ? 14 : 6);
     ES.audio.play(def.unique ? 'unique' : 'summon');
     return 'ok';
@@ -1156,7 +1247,7 @@ ES.battle = (function () {
       if (!cands.length) return 'none';
       const n = Math.min(cands.length, B.hs.raiseMax, POP_CAP - allyCount() + 2);
       for (let i = 0; i < n; i++) raise(cands[i], i * 0.12);
-      addFx('ring', h.x, footY(h) - 10, 0.9, { color: '#9b6bff', r: 260 });
+      addFx('ring', h.x, footY(h) - 10, 0.9, { color: SH().main, r: 260 });
       ES.audio.play('arise');
       emit('arise', { n: n });
       return 'ok';
@@ -1177,8 +1268,42 @@ ES.battle = (function () {
       h.hp = Math.min(h.maxHp, h.hp + h.maxHp * 0.25);
       h.hitTarget = null;
       smoke(h.x, footY(h) - 16, 14);
-      addFx('pillar', h.x, footY(h), 0.6, { color: '#9b6bff', r: 16 });
+      addFx('pillar', h.x, footY(h), 0.6, { color: SH().main, r: 16 });
       ES.audio.play('swap');
+      return 'ok';
+    },
+    // Mano del Gobernante (Igris): lanza la daga (o las dos) a los 3 enemigos más
+    // cercanos que tenga delante; las dagas vuelven solas a su mano.
+    mano: function (h) {
+      if (!B.weapon.blades) return 'noblade';
+      const list = enemiesInFront(h, -10, 340).filter(function (f) { return f.riseT <= 0 && canHit(h, f); })
+        .sort(function (a, b) { return Math.abs(a.x - h.x) - Math.abs(b.x - h.x); }).slice(0, 3);
+      if (!list.length) return 'far';
+      // con dos dagas, cada objetivo recibe dos (una de cada mano)
+      h.throwQ = B.weapon.blades === 2 ? list.concat(list) : list.slice();
+      h.throwT = 0;
+      addFx('ring', h.x + h.dir * 12, footY(h) - 26, 0.3, { color: B.weapon.edge, r: 30 });
+      ES.audio.play('daggers');
+      return 'ok';
+    },
+    // Orbe de la Avaricia (sangre de Vulcan): una esfera de maná que estalla en el
+    // grupo de enemigos más cercano que tenga delante.
+    orbe: function (h) {
+      const list = enemiesInFront(h, -10, 420).filter(function (f) { return f.riseT <= 0 && canHit(h, f); })
+        .sort(function (a, b) { return Math.abs(a.x - h.x) - Math.abs(b.x - h.x); });
+      if (!list.length) return 'far';
+      // apunta al que tenga más enemigos alrededor (entre los 5 más cercanos)
+      let tgt = list[0], most = -1;
+      list.slice(0, 5).forEach(function (f) {
+        let n = 0;
+        list.forEach(function (o) { if (Math.abs(o.x - f.x) < 70) n++; });
+        if (n > most) { most = n; tgt = f; }
+      });
+      shoot(h, tgt, h.dmg * 2.6, 'orb', 70);
+      B.projs[B.projs.length - 1].color = '#ff2d55';
+      h.atkAnim = 1;
+      addFx('ring', h.x + h.dir * 10, footY(h) - 30, 0.35, { color: '#ff2d55', r: 26 });
+      ES.audio.play('fire');
       return 'ok';
     },
     // Alcance corto (unos pasos por delante): por ahora nada de Jinwoo hace daño lejos
@@ -1199,11 +1324,12 @@ ES.battle = (function () {
     c.corpseT = 0;
     const e = makeEnt(c.def, 'A', 0.75);
     e.raised = true; e.shadow = true; e.dir = 1; e.abil = [];
+    if (B.orb) e.dmg *= ORB_DMG;
     e.x = c.x; e.z = c.z;
     e.riseT = 0.8 + delay;
     B.ents.push(e);
     B.raised++;
-    addFx('pillar', e.x, footY(e), 0.9 + delay, { color: '#7c4dff', r: 12 * e.size });
+    addFx('pillar', e.x, footY(e), 0.9 + delay, { color: SH().deep, r: 12 * e.size });
     smoke(e.x, footY(e) - 4, 8);
   }
 
@@ -1211,8 +1337,8 @@ ES.battle = (function () {
   function extractFx() {
     const b = B.boss;
     if (!b) return;
-    addFx('pillar', b.x, footY(b), 1.6, { color: '#9b6bff', r: 34 * b.size });
-    addFx('ring', b.x, footY(b) - 30, 1.2, { color: '#b388ff', r: 160 });
+    addFx('pillar', b.x, footY(b), 1.6, { color: SH().main, r: 34 * b.size });
+    addFx('ring', b.x, footY(b) - 30, 1.2, { color: SH().light, r: 160 });
     smoke(b.x, footY(b) - 20, 30);
     b.corpseT = 0.01;
     B.shake = 0.5;
@@ -1240,7 +1366,7 @@ ES.battle = (function () {
   }
   /** Lo que la misión diaria necesita saber de la batalla (también al abandonar). */
   function dailyStats() {
-    return B ? { summons: B.summons, casts: B.casts, allyCalls: B.allyCalls, bossKills: B.bossKills } : {};
+    return B ? { summons: B.summons, casts: B.casts, allyCalls: B.allyCalls, bossKills: B.bossKills, wave: endlessWaveReached() } : {};
   }
 
   function defeat(reason) {
@@ -1256,6 +1382,8 @@ ES.battle = (function () {
     Object.assign(B.result, dailyStats());
     emit('end', B.result);
   }
+  /** Portal infinito: oleada a la que se ha llegado (la que estaba en marcha al caer). */
+  function endlessWaveReached() { return B && B.L.endless ? Math.max(0, B.waveIdx + 1) : 0; }
 
   /* ---------- Efectos (los dibuja render.js) ---------- */
 
@@ -1274,7 +1402,7 @@ ES.battle = (function () {
   function smoke(x, y, n, color) {
     for (let i = 0; i < n; i++) {
       part(x + U.rand(-10, 10), y + U.rand(-10, 6), U.rand(-20, 20), U.rand(-50, -10), U.rand(0.5, 0.9),
-        color || (Math.random() < 0.5 ? '#2a1d4d' : '#6f4cff'), U.rand(4, 8), 'smoke');
+        color || (Math.random() < 0.5 ? SH().smoke1 : SH().smoke2), U.rand(4, 8), 'smoke');
     }
   }
   function text(x, y, str, color, size) {
@@ -1309,6 +1437,13 @@ ES.battle = (function () {
   /* ---------- Pruebas (modo alpha) ---------- */
   function debugWin() {
     if (!B || B.over) return;
+    if (B.L.endless) {
+      // Portal infinito: no se puede «ganar»; limpia el campo y pasa a la siguiente oleada
+      B.ents.forEach(function (e) { if (e.side === 'E' && !e.dead) kill(e, B.hero); });
+      if (B.phase === 'prep' || B.phase === 'wave') { const w = B.waves[B.waveIdx]; if (w) B.spawnIdx = w.items.length; }
+      startWave(B.waveIdx + 1);
+      return;
+    }
     B.waveIdx = B.waves.length - 1;
     B.spawnIdx = B.waves[B.waveIdx].items.length;
     B.phase = 'final';

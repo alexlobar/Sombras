@@ -14,7 +14,7 @@ ES.ui = (function () {
     'gateList', 'prepBody', 'prepGo', 'heroBody', 'armyBody', 'settingsBody', 'titleVersion', 'pointsBadge', 'installBtn',
     'newsBody', 'newsBadge', 'scr-daily', 'dailyBody', 'dailyBtn', 'dailyBadge', 'scr-shop', 'shopBody', 'itemBar', 'btnAuto',
     'cv', 'minimap', 'hudHp', 'hudLevel', 'hudBase', 'hudWave', 'hudBoss', 'hudBossName', 'hudBossHp',
-    'hudGold', 'hudMana', 'hudPop', 'unitBar', 'skillBar', 'btnLeft', 'btnRight', 'btnPause', 'btnSpeed',
+    'hudGold', 'hudMana', 'hudPop', 'unitBar', 'skillBar', 'edgeL', 'edgeR', 'btnPause', 'btnSpeed',
     'banner', 'modal', 'modalBox', 'sysmsgs', 'toast'
   ];
   const $ = {};
@@ -136,7 +136,24 @@ ES.ui = (function () {
   function portraitCanvas(art, shadow, size, locked) {
     const c = el('canvas', { class: 'pic', width: size, height: size, style: 'width:' + size + 'px;height:' + size + 'px' });
     c.setAttribute('aria-hidden', 'true');
-    requestAnimationFrame(function () { ES.render.portrait(c, art, shadow, { locked: locked }); });
+    // Las sombras salen azul oscuro hasta conseguir el Orbe de la Avaricia; luego, moradas
+    requestAnimationFrame(function () { ES.render.portrait(c, art, shadow, { locked: locked, orb: !!S.get().skills.orbe }); });
+    return c;
+  }
+
+  /**
+   * Retrato de busto animado (los de los diálogos) para las pantallas de menú.
+   * who: 'jinwoo' o un cazador; look: aspecto de Jinwoo. Se dibuja una vez.
+   */
+  function bustCanvas(who, size, look, mood) {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = size, h = Math.round(size * 1.2);
+    const c = el('canvas', { class: 'bust', width: Math.round(w * dpr), height: Math.round(h * dpr), style: 'width:' + w + 'px;height:' + h + 'px' });
+    c.setAttribute('aria-hidden', 'true');
+    requestAnimationFrame(function () {
+      const ctx = c.getContext('2d');
+      ES.people.drawBust(ctx, who, c.width, c.height, { t: 0.6, mood: mood || 'serio', look: look });
+    });
     return c;
   }
 
@@ -302,7 +319,38 @@ ES.ui = (function () {
           next ? el('span', { class: 'gate__floor', text: String(next) }) : el('span', { class: 'gate__lock' }, U.icon('lock', 18))
         ]));
       }
+      // Tras la Puerta 3, el Portal de las oleadas infinitas (con tu récord de oleadas)
+      if (L.id === 3) {
+        const eo = S.isLevelOpen(D.ENDLESS_ID);
+        list.appendChild(el('button', {
+          class: 'gate is-special is-endless' + (eo ? '' : ' is-locked'), type: 'button',
+          onclick: function () {
+            if (eo) onPick(D.ENDLESS_ID);
+            else toast('Despeja antes la Puerta 3');
+          }
+        }, [
+          el('span', { class: 'gate__rank', text: '∞' }),
+          el('span', { class: 'gate__info' }, [
+            el('span', { class: 'gate__num', text: 'Portal infinito' }),
+            el('span', { class: 'gate__name', text: 'Oleadas infinitas' })
+          ]),
+          eo ? el('span', { class: 'gate__floor', title: 'Récord de oleadas', 'aria-label': 'Récord: ' + (s.endless.best || 0) + ' oleadas',
+            text: s.endless.best ? String(s.endless.best) : '—' })
+            : el('span', { class: 'gate__lock' }, U.icon('lock', 18))
+        ]));
+      }
     });
+  }
+
+  /** Cara de un personaje (busto recortado) para tarjetas pequeñas. */
+  function faceCanvas(who, size, look) {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const c = el('canvas', { class: 'pic pic--face', width: Math.round(size * dpr), height: Math.round(size * dpr), style: 'width:' + size + 'px;height:' + size + 'px' });
+    c.setAttribute('aria-hidden', 'true');
+    requestAnimationFrame(function () {
+      ES.people.drawBust(c.getContext('2d'), who, c.width, c.height, { t: 0.6, mood: 'sonrisa', look: look, face: true });
+    });
+    return c;
   }
 
   /** Pantalla previa: enemigos que vienen y elección de sombras y habilidades. */
@@ -313,19 +361,28 @@ ES.ui = (function () {
     body.textContent = '';
 
     const foes = [];
-    L.pool.forEach(function (p) { if (foes.indexOf(p[0]) < 0) foes.push(p[0]); });
-    if (L.elite && foes.indexOf(L.elite) < 0) foes.push(L.elite);
-    const boss = L.boss ? D.ENEMIES[L.boss] : null;
+    // En el portal infinito se enseñan los jefes que van rotando (los de cada portal y los grandes jefes)
+    const bossList = [];
+    if (L.endless) {
+      D.ENDLESS.order.forEach(function (id) { const b = D.level(id).boss; if (b && bossList.indexOf(b) < 0) bossList.push(b); });
+      D.ENDLESS.finale.forEach(function (f) { if (bossList.indexOf(f.boss) < 0) bossList.push(f.boss); });
+    } else {
+      L.pool.forEach(function (p) { if (foes.indexOf(p[0]) < 0) foes.push(p[0]); });
+      if (L.elite && foes.indexOf(L.elite) < 0) foes.push(L.elite);
+      if (L.boss) bossList.push(L.boss);
+    }
 
     const meta = L.penalty
       ? 'Aguanta ' + Math.round(L.survive / 60) + ' minutos · premio ' + L.reward + ' de oro y ' + L.points + ' punto de estado · si caes no pierdes nada'
-      : L.waves + ' oleadas · recompensa ' + L.reward + ' de oro' +
-        (s.levels[L.id] && s.levels[L.id].clears ? ' (la mitad al repetir)' : '') +
-        (L.floor && s.castle.best ? ' · tu récord: piso ' + s.castle.best : '');
-    body.appendChild(el('div', { class: 'prep__head' + (L.penalty ? ' is-penalty' : ''), style: '--rk:' + D.RANK_COLOR[L.rank] }, [
+      : L.endless
+        ? 'Oleadas sin fin · ' + (s.endless.best ? 'tu récord: oleada ' + s.endless.best : 'aún sin récord') + ' · oro según las oleadas superadas (10 oleadas = ' + D.ENDLESS.bonus(10) + ')'
+        : L.waves + ' oleadas · recompensa ' + L.reward + ' de oro' +
+          (s.levels[L.id] && s.levels[L.id].clears ? ' (la mitad al repetir)' : '') +
+          (L.floor && s.castle.best ? ' · tu récord: piso ' + s.castle.best : '');
+    body.appendChild(el('div', { class: 'prep__head' + (L.penalty ? ' is-penalty' : '') + (L.endless ? ' is-endless' : ''), style: '--rk:' + (D.RANK_COLOR[L.rank] || '#5ad1ff') }, [
       el('span', { class: 'gate__rank', text: L.rank }),
       el('div', {}, [
-        el('h3', { class: 'prep__title', text: L.penalty ? L.name : D.gateLabel(L) + ' · ' + L.name }),
+        el('h3', { class: 'prep__title', text: L.penalty || L.endless ? L.name : D.gateLabel(L) + ' · ' + L.name }),
         el('p', { class: 'prep__desc', text: L.desc }),
         el('p', { class: 'prep__meta', text: meta })
       ])
@@ -344,8 +401,11 @@ ES.ui = (function () {
       });
       foeRow.appendChild(el('div', { class: 'foe' }, [portraitCanvas(d.art, false, 46), el('span', { text: d.name }), hunt]));
     });
-    if (boss) foeRow.appendChild(el('div', { class: 'foe foe--boss' }, [portraitCanvas(boss.art, false, 46), el('span', { text: boss.name })]));
-    body.appendChild(el('h4', { class: 'sec', text: 'Enemigos que vienen' }));
+    bossList.forEach(function (id) {
+      const b = D.ENEMIES[id];
+      foeRow.appendChild(el('div', { class: 'foe foe--boss' }, [portraitCanvas(b.art, false, 46), el('span', { text: b.name })]));
+    });
+    body.appendChild(el('h4', { class: 'sec', text: L.endless ? 'Jefes que van rotando' : 'Enemigos que vienen' }));
     body.appendChild(foeRow);
 
     // Sombras
@@ -425,7 +485,7 @@ ES.ui = (function () {
             class: 'pickcard pickcard--hunter' + (on ? ' is-on' : ''), type: 'button', 'aria-pressed': on ? 'true' : 'false',
             onclick: function () { S.setHunter(id); drawHunters(); }
           }, [
-            portraitCanvas(H.art, false, 40),
+            faceCanvas(id, 44),
             el('span', { class: 'pickcard__name', text: H.name }),
             el('span', { class: 'pickcard__meta', text: H.role + ' · ' + H.dur + ' s · recarga ' + H.cd + ' s' })
           ]));
@@ -438,8 +498,16 @@ ES.ui = (function () {
 
     // Lo que lleva Jinwoo: arma y pociones (se cambian en la Ventana de estado y la Tienda)
     const pot = s.shop.potions;
-    body.appendChild(el('p', { class: 'sec-note', text: 'Arma: ' + D.WEAPONS[s.weapon].name + ' · Pociones: ' + pot.vida + ' de vida y ' + pot.mana +
-      ' de maná (como mucho 3 de cada una por batalla). Se compran en la Tienda del Sistema.' }));
+    body.appendChild(el('div', { class: 'prep__hero' }, [
+      bustCanvas('jinwoo', 64, D.heroLook(s.hero.cls)),
+      el('div', {}, [
+        el('p', { class: 'prep__heroname', text: 'Sung Jinwoo · Nivel ' + s.hero.level + (s.hero.cls ? ' · ' + s.hero.cls : '') }),
+        el('p', { class: 'sec-note', text: 'Arma: ' + D.WEAPONS[s.weapon].name + ' · Pociones: ' + pot.vida + ' de vida y ' + pot.mana +
+          ' de maná (como mucho 3 de cada una por batalla). Se compran en la Tienda del Sistema.' }),
+        s.skills.mano && lo.indexOf('mano') >= 0 && !D.WEAPONS[s.weapon].blades
+          ? el('p', { class: 'sec-note is-warn', text: 'Llevas la Mano del Gobernante, pero vas a puñetazos: equípate una daga para poder lanzarla.' }) : null
+      ])
+    ]));
 
     $.prepGo.onclick = function () { onGo(levelId); };
   }
@@ -451,8 +519,12 @@ ES.ui = (function () {
     body.textContent = '';
     const need = D.xpNeed(h.level);
 
+    // Retrato de busto (el de los diálogos) y, al lado, el cuerpo entero con su arma
     const left = el('div', { class: 'status__left' }, [
-      portraitCanvas(D.heroArt(h, s.weapon), false, 120),
+      el('div', { class: 'status__pics' }, [
+        bustCanvas('jinwoo', 104, D.heroLook(h.cls)),
+        portraitCanvas(D.heroArt(h, s.weapon), false, 64)
+      ]),
       el('div', { class: 'status__name', text: D.HERO.name }),
       el('div', { class: 'status__rank', text: 'Cazador de rango ' + D.hunterRank(h.level) })
     ]);
@@ -749,6 +821,12 @@ ES.ui = (function () {
     ]));
 
     body.appendChild(el('div', { class: 'win' }, [
+      el('h3', { class: 'win__title', text: 'HISTORIA' }),
+      toggle('story', 'Diálogos de la historia', 'Escenas con retratos al entrar en una Puerta nueva y al despejarla, y frases de los cazadores en batalla'),
+      el('div', { class: 'win__actions' }, [btn('Ver escenas', A.storyGallery)])
+    ]));
+
+    body.appendChild(el('div', { class: 'win' }, [
       el('h3', { class: 'win__title', text: 'COPIA DE LA PARTIDA' }),
       el('p', { class: 'win__text', text: 'La partida se guarda en este navegador. Guarda una copia para pasarla a otro móvil o no perderla al borrar datos.' +
         (s.lastBackup ? ' Última copia: ' + s.lastBackup.split('-').reverse().join('/') + '.' : '') }),
@@ -835,7 +913,7 @@ ES.ui = (function () {
       // Llamada de ayuda: botón dorado con el retrato del cazador
       const H = D.HUNTERS[B.allyId];
       const b = el('button', { class: 'skill skill--ally', type: 'button', 'aria-label': 'Llamar a ' + H.name },
-        [portraitCanvas(H.art, false, 40), el('span', { class: 'skill__key', text: 'R' })]);
+        [faceCanvas(B.allyId, 40), el('span', { class: 'skill__key', text: 'R' })]);
       b.addEventListener('pointerdown', function (ev) { ev.preventDefault(); onAlly(); });
       b.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
       $.skillBar.appendChild(b);
@@ -871,8 +949,8 @@ ES.ui = (function () {
       wave = 'Aguanta ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
     }
     else if (B.phase === 'won') wave = B.L.penalty ? 'Has sobrevivido' : 'Puerta cerrada';
-    else if (B.phase === 'lost') wave = 'Derrota';
-    else wave = 'Oleada ' + (B.waveIdx + 1) + '/' + B.waves.length;
+    else if (B.phase === 'lost') wave = B.L.endless ? 'Fin: oleada ' + (B.waveIdx + 1) : 'Derrota';
+    else wave = B.L.endless ? 'Oleada ' + (B.waveIdx + 1) + ' · ∞' : 'Oleada ' + (B.waveIdx + 1) + '/' + B.waves.length;
     setText($.hudWave, 'wave', wave);
     const boss = B.boss && !B.boss.dead ? B.boss : null;
     if ($.hudBoss.hidden === !!boss) $.hudBoss.hidden = !boss;

@@ -6,7 +6,7 @@
 window.ES = window.ES || {};
 ES.app = (function () {
   'use strict';
-  const U = ES.utils, D = ES.data, S = ES.store, UI = ES.ui, BT = ES.battle, R = ES.render, SFX = ES.audio;
+  const U = ES.utils, D = ES.data, S = ES.store, UI = ES.ui, BT = ES.battle, R = ES.render, SFX = ES.audio, ST = ES.story;
   const el = U.el;
 
   const CACHE_PREFIX = 'ejercito-sombras-v';   // igual que en sw.js, sin la versión
@@ -18,8 +18,9 @@ ES.app = (function () {
   let afterModal = null;                        // qué hacer cuando se cierre el modal actual
   let reloadPending = false;
   let installPrompt = null;
-  const held = { left: false, right: false, kl: false, kr: false };
-  const touchMove = { active: false, id: null, x: 0 };
+  const held = { kl: false, kr: false };            // teclado
+  const touches = [];                                // dedos sobre el campo: { id, side: -1 | 1 }, el último manda
+  let edgeShown = 0;
   let lastVibe = 0;
 
   /* ============================================================
@@ -51,9 +52,14 @@ ES.app = (function () {
     UI.show(name);
     if (name !== 'battle') SFX.music('menu');       // en los menús, la música del Sistema
     if (name !== 'title') ensureGuard();
+    // La primera vez que se abren la Tienda y la Misión diaria, el Sistema las presenta
+    const seen = S.get().flags.seen;
+    if (name === 'shop' && !seen.menu_shop) ST.play('menu_shop');
+    else if (name === 'daily' && !seen.menu_daily && S.dailyOpen()) ST.play('menu_daily');
   }
 
   function handleBack() {
+    if (ST.isOpen()) { ST.skip(); return; }
     if (UI.isModalOpen()) { UI.closeModal(); return; }
     const cur = UI.current();
     if (cur === 'battle') { if (running && !paused) pause(); return; }
@@ -188,6 +194,19 @@ ES.app = (function () {
     resetSave: function () {
       UI.confirmBox('Borrar la partida', 'Se perderá todo tu progreso en este navegador. Si quieres conservarlo, guarda antes una copia.',
         'Borrar', function () { S.reset(); UI.toast('Partida borrada'); open('title'); }, true);
+    },
+    /** Lista de escenas ya desbloqueadas para volver a verlas. */
+    storyGallery: function () {
+      const list = ST.available();
+      const items = list.map(function (sc) {
+        return UI.btn(sc.title, modalThen(function () { ST.play(sc.id, null, true); }));
+      });
+      UI.modal([
+        el('h3', { class: 'win__title', text: 'ESCENAS' }),
+        list.length ? el('div', { class: 'scenes' }, items)
+          : el('p', { class: 'win__text', text: 'Todavía no hay escenas. Saldrán al entrar en una Puerta nueva y al despejarla.' }),
+        el('div', { class: 'win__actions' }, [UI.btn('Cerrar', modalThen(null))])
+      ], { onClose: runAfterModal(null) });
     }
   };
 
@@ -318,23 +337,50 @@ ES.app = (function () {
     });
     R.resetScene();
     open('battle');
-    SFX.music(B.L.theme);                            // cada tipo de Puerta tiene su música
+    SFX.music(B.themeId);                            // cada tipo de Puerta tiene su música (en el portal infinito, la de cada tanda)
     SFX.musicBoss(false);
     SFX.musicDuck(false);
     UI.buildHud(B, summon, cast, callAlly, drink);
     resize();
     speed = s.settings.speed;
     updateSpeedBtn();
-    held.left = held.right = held.kl = held.kr = false;
-    touchMove.active = false;
+    held.kl = held.kr = false;
+    touches.length = 0;
+    showEdge(0);
     paused = false; running = true;
     last = performance.now(); acc = 0; renderTime = 0;
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(frame);
     UI.banner(D.gateLabel(B.L), B.L.name);
-    dailySaid = {}; lastDailyCheck = 0;
+    dailySaid = {}; lastDailyCheck = 0; lowSaid = false;
     if (B.L.penalty) UI.sysMsg('Has entrado en la Zona de penalización. Sobrevive hasta que acabe el tiempo.', 'warn');
-    if (!s.flags.tutorial) showTutorial();
+    if (B.L.endless) UI.sysMsg('Portal de las oleadas infinitas. Tu récord: ' + (s.endless.best ? 'oleada ' + s.endless.best : 'ninguno todavía') + '.');
+    // Escena de entrada (solo la primera vez en una Puerta sin despejar); luego, si toca, el tutorial
+    const scene = sceneFor(B.L, 'in');
+    const then = function () { if (!S.get().flags.tutorial) showTutorial(); else resume(); };
+    if (scene) { paused = true; SFX.musicDuck(true); ST.play(scene, then); }
+    else if (!s.flags.tutorial) showTutorial();
+  }
+
+  /**
+   * Escena de la historia que toca en esta Puerta ('in' al entrar, 'win' al despejarla), o null.
+   * Solo en Puertas que todavía no se han despejado nunca: una partida antigua no se llena de escenas.
+   */
+  function sceneFor(L, kind) {
+    const s = S.get();
+    if (!s.settings.story) return null;
+    let id = null;
+    if (L.penalty) id = kind === 'in' && !s.titles.got.adversidad ? 'penalty_in' : null;
+    else if (L.endless) id = kind === 'in' && !s.endless.runs ? 'endless_in' : null;
+    else if (L.floor) {
+      if (kind === 'in') id = L.floor === 1 && !s.castle.best ? 'castle_in' : null;
+      else id = L.floor === 10 && s.castle.best < 10 ? 'castle_10_win' : null;   // el Orbe de la Avaricia
+    }
+    else {
+      const r = s.levels[L.id];
+      if (!r || !r.clears) id = 'gate_' + L.id + '_' + kind;
+    }
+    return id && D.STORY[id] && !s.flags.seen[id] ? id : null;
   }
 
   /* Misión diaria en directo: avisa en cuanto una tarea llega a su cifra
@@ -357,6 +403,7 @@ ES.app = (function () {
     running = false;
     paused = false;
     cancelAnimationFrame(raf);
+    ST.clearQuip();
     SFX.musicDuck(false);
     BT.end();
     if (reloadPending) location.reload();
@@ -382,14 +429,20 @@ ES.app = (function () {
     UI.updateHud(B);
   }
 
-  /** Botones ◀ ▶, teclado o dedo sobre el campo: lo primero que haya, manda. */
+  /** Teclado o dedo sobre el campo (mitad izquierda / derecha de la pantalla). */
   function applyMove(B) {
-    let dir = (held.right || held.kr ? 1 : 0) - (held.left || held.kl ? 1 : 0);
-    if (!dir && touchMove.active && B.hero && !B.hero.dead) {
-      const tx = B.camX + touchMove.x;
-      if (Math.abs(tx - B.hero.x) > 10) dir = tx > B.hero.x ? 1 : -1;
-    }
+    let dir = (held.kr ? 1 : 0) - (held.kl ? 1 : 0);
+    if (!dir && touches.length) dir = touches[touches.length - 1].side;
+    if (B.over || !B.hero || B.hero.dead) dir = 0;
     BT.setMove(dir);
+    showEdge(touches.length ? dir : 0);
+  }
+  /** Ilumina el borde hacia el que se mueve Jinwoo (solo al usar el dedo). */
+  function showEdge(dir) {
+    if (dir === edgeShown) return;
+    edgeShown = dir;
+    UI.$.edgeL.classList.toggle('is-on', dir < 0);
+    UI.$.edgeR.classList.toggle('is-on', dir > 0);
   }
 
   function summon(id) {
@@ -411,7 +464,8 @@ ES.app = (function () {
     if (b) UI.flashButton(b);
     SFX.play('deny');
     if (r === 'none') UI.toast('No hay enemigos caídos cerca de Jinwoo');
-    else if (r === 'far') UI.toast('Acércate: no hay enemigos justo delante de Jinwoo');
+    else if (r === 'noblade') UI.toast('Necesitas una daga para lanzarla: equípala en la Ventana de estado');
+    else if (r === 'far') UI.toast(id === 'mano' || id === 'orbe' ? 'No hay enemigos a tiro delante de Jinwoo' : 'Acércate: no hay enemigos justo delante de Jinwoo');
   }
 
   function drink(id) {
@@ -446,20 +500,30 @@ ES.app = (function () {
     if (r === 'active') UI.toast('Ya está en el campo');
   }
 
-  let lastBaseMsg = 0;
+  let lastBaseMsg = 0, lowSaid = false;
   function onBattleEvent(type, d) {
     if (type === 'wave') {
-      UI.banner(d.last ? 'Última oleada' : 'Oleada ' + d.n + '/' + d.total);
+      if (d.endless) {
+        // Portal infinito: la oleada, y si trae jefe (o gran jefe), quién
+        UI.banner('Oleada ' + d.n, d.finale ? 'Gran jefe: ' + d.boss : d.boss ? 'Jefe: ' + d.boss : '');
+        SFX.music(d.theme);
+        SFX.musicBoss(false);
+        const best = S.get().endless.best;
+        if (best && d.n === best + 1) UI.sysMsg('¡Has superado tu récord de oleadas!');
+      } else UI.banner(d.last ? 'Última oleada' : 'Oleada ' + d.n + '/' + d.total);
       SFX.play('wave');
     } else if (type === 'boss') {
-      UI.sysMsg('Ha aparecido el jefe de la Puerta: ' + d.name + '.', 'warn');
+      UI.sysMsg(BT.get() && BT.get().L.endless ? 'Ha aparecido un jefe: ' + d.name + '.' : 'Ha aparecido el jefe de la Puerta: ' + d.name + '.', 'warn');
       SFX.play('boss');
       SFX.musicBoss(true);
       vibrate([60, 40, 60]);
+      ST.quipFrom('jinwoo', 'boss');
     } else if (type === 'bossSkill') {
       UI.sysMsg(d.label, 'warn');
     } else if (type === 'bossDown') {
       UI.banner('¡Jefe derrotado!', d.name);
+      const B = BT.get();
+      if (B && B.L.endless && !B.over) { SFX.music(B.themeId); SFX.musicBoss(false); }   // vuelve la música de la tanda
     } else if (type === 'levelup') {
       SFX.play('levelup');
       UI.sysMsg('¡Has subido de nivel! Nivel ' + S.get().hero.level + '. Reparte tus puntos en la Ventana de estado.');
@@ -472,8 +536,12 @@ ES.app = (function () {
       if (now - lastBaseMsg > 9000) { lastBaseMsg = now; UI.sysMsg('Los enemigos atacan tu Barrera.', 'warn'); }
     } else if (type === 'heroHit') {
       vibrate(10);
+      // Una vez por batalla, cuando Jinwoo baja del 30 % de vida, avisa él mismo
+      const h = BT.get() && BT.get().hero;
+      if (!lowSaid && h && !h.dead && h.hp < h.maxHp * 0.3) { lowSaid = true; ST.quipFrom('jinwoo', 'low'); }
     } else if (type === 'ally') {
       UI.banner(D.HUNTERS[d.id].name, 'acude a tu llamada');
+      ST.quipFrom(d.id, d.id);
     } else if (type === 'survive') {
       if (d.start) { UI.banner('¡Sobrevive!', 'Aguanta ' + Math.round(d.left / 60) + ' minutos'); SFX.play('wave'); }
       else UI.sysMsg(d.left >= 60 ? 'Tiempo restante: 1 minuto.' : 'Tiempo restante: ' + d.left + ' segundos.', d.left <= 10 ? 'warn' : '');
@@ -490,8 +558,15 @@ ES.app = (function () {
     setTimeout(function () {
       if (!BT.get() || !running) return;
       SFX.play(r.win ? 'win' : 'lose');
-      if (r.win && r.extract && !S.get().units[r.extract]) showExtraction(r);
-      else showResults(r);
+      const go = function () {
+        if (!BT.get() || !running) return;
+        if (r.win && r.extract && !S.get().units[r.extract]) showExtraction(r);
+        else showResults(r);
+      };
+      // Al despejar una Puerta por primera vez, su escena de victoria antes de la extracción y los resultados
+      const scene = r.win ? sceneFor(D.level(r.levelId), 'win') : null;
+      if (scene) { ST.clearQuip(); ST.play(scene, go); }
+      else go();
     }, r.win ? 1500 : 1300);
   }
 
@@ -504,15 +579,22 @@ ES.app = (function () {
       SFX.play('arise');
       vibrate([30, 30, 80]);
       setTimeout(function () {
+        if (!BT.get() || !running) return;
         r.extracted = r.extract;
-        afterModal = null;
-        UI.modal([
-          el('p', { class: 'sys-tag', text: 'SISTEMA' }),
-          el('h3', { class: 'win__title', text: 'Extracción completada' }),
-          UI.portraitCanvas(unit.art, true, 110),
-          el('p', { class: 'win__text win__text--center', text: '«' + unit.name + '» se ha unido a tu ejército. ' + unit.desc }),
-          el('div', { class: 'win__actions' }, [UI.btn('Continuar', modalThen(function () { showResults(r); }), 'btn--primary')])
-        ], { cls: 'modal--extract', onClose: runAfterModal(function () { showResults(r); }) });
+        const done = function () {
+          afterModal = null;
+          UI.modal([
+            el('p', { class: 'sys-tag', text: 'SISTEMA' }),
+            el('h3', { class: 'win__title', text: 'Extracción completada' }),
+            UI.portraitCanvas(unit.art, true, 110),
+            el('p', { class: 'win__text win__text--center', text: '«' + unit.name + '» se ha unido a tu ejército. ' + unit.desc }),
+            el('div', { class: 'win__actions' }, [UI.btn('Continuar', modalThen(function () { showResults(r); }), 'btn--primary')])
+          ], { cls: 'modal--extract', onClose: runAfterModal(function () { showResults(r); }) });
+        };
+        // Escena de la sombra con su retrato («Levántate.» y lo que responde), si los diálogos están activados
+        const sc = 'extract_' + r.extract;
+        if (ST.has(sc)) { afterModal = function () { ST.play(sc, done); }; UI.closeModal(); }
+        else done();
       }, 1300);
     });
     UI.modal([
@@ -531,11 +613,14 @@ ES.app = (function () {
     // En los pisos del castillo, «Siguiente» sube un piso
     const next = L.penalty ? null : L.floor ? (r.win ? D.castleFloor(L.floor + 1) : null) : opened.filter(function (l) { return !l.special; })[0] || null;
     const s = S.get();
+    const ex = out.endless;                          // portal infinito: oleada alcanzada y récord
     const reason = r.win ? (L.penalty ? 'Has sobrevivido' : L.floor ? 'Piso superado' : 'Puerta despejada')
-      : r.reason === 'hero' ? 'Jinwoo ha caído' : r.reason === 'base' ? 'La Barrera se ha roto' : L.penalty ? 'Has salido de la zona' : 'Has abandonado la Puerta';
+      : r.reason === 'hero' ? 'Jinwoo ha caído' : r.reason === 'base' ? 'La Barrera se ha roto' : L.penalty ? 'Has salido de la zona'
+      : L.endless ? 'Has salido del portal' : 'Has abandonado la Puerta';
     const mins = Math.floor(r.time / 60), secs = Math.floor(r.time % 60);
     const rows = el('div', { class: 'results' }, [
-      kv('Oro', '+' + U.fmt(r.gold + out.bonus) + (out.bonus ? ' (' + U.fmt(out.bonus) + ' de recompensa)' : '')),
+      ex ? kv('Oleada alcanzada', String(ex.wave) + (ex.record ? ' (¡récord!)' : ' (récord: ' + s.endless.best + ')')) : null,
+      kv('Oro', '+' + U.fmt(r.gold + out.bonus) + (out.bonus ? ' (' + U.fmt(out.bonus) + (ex ? ' por las oleadas superadas)' : ' de recompensa)') : '')),
       kv('Experiencia', '+' + U.fmt(r.xp)),
       kv('Enemigos abatidos', String(r.kills)),
       kv('Sombras alzadas', String(r.raised)),
@@ -552,6 +637,8 @@ ES.app = (function () {
     if (out.weapon) unlocks.push('Nueva arma: ' + D.WEAPONS[out.weapon].name + (s.weapon === out.weapon ? ' (equipada)' : ''));
     if (out.cls) unlocks.push('Cambio de clase: ' + out.cls + '. Jinwoo cambia de aspecto.');
     if (out.record) unlocks.push('Nuevo récord en el castillo: piso ' + out.record);
+    if (ex && ex.record && ex.wave > 0) unlocks.push('Nuevo récord en el portal infinito: oleada ' + ex.wave + (ex.best ? ' (antes, ' + ex.best + ')' : '') + '.');
+    if (out.skills.indexOf('orbe') >= 0) unlocks.push('Tus sombras ahora son moradas y pegan un 10 % más.');
     if (r.win && out.first) opened.forEach(function (g) { unlocks.push('Se abre la ' + D.gateLabel(g) + ': ' + g.name); });
     if (r.win && out.first && r.levelId === D.CASTLE_GATE) unlocks.push('Se abren los pisos del Castillo del Demonio: sube todo lo que puedas.');
     if (out.penalty) unlocks.push('Zona de penalización superada: +' + out.points + ' punto de estado.');
@@ -580,14 +667,15 @@ ES.app = (function () {
     actions.push(UI.btn('Puertas', modalThen(toMap), L.penalty && r.win ? 'btn--primary' : ''));
     UI.modal([
       el('p', { class: 'sys-tag', text: 'SISTEMA' }),
-      el('h3', { class: 'win__title win__title--big' + (r.win ? '' : ' is-loss'), text: r.win ? (L.penalty ? 'SUPERADA' : 'VICTORIA') : 'DERROTA' }),
-      el('p', { class: 'win__text win__text--center', text: reason + ' · ' + (L.penalty ? L.name : D.gateLabel(L) + ': ' + L.name) }),
+      ex ? el('h3', { class: 'win__title win__title--big', text: 'OLEADA ' + ex.wave })
+        : el('h3', { class: 'win__title win__title--big' + (r.win ? '' : ' is-loss'), text: r.win ? (L.penalty ? 'SUPERADA' : 'VICTORIA') : 'DERROTA' }),
+      el('p', { class: 'win__text win__text--center', text: reason + ' · ' + (L.penalty || L.endless ? L.name : D.gateLabel(L) + ': ' + L.name) }),
       r.win ? el('div', { class: 'results__stars' }, UI.stars(r.stars, 30)) : null,
       rows,
       unlocks.length ? el('ul', { class: 'unlocks' }, unlocks.map(function (t) { return el('li', { text: t }); })) : null,
       daily,
       s.hero.points > 0 ? el('p', { class: 'win__text win__text--center hint', text: 'Tienes ' + s.hero.points + ' puntos de estadística sin repartir.' }) : null,
-      !r.win ? el('p', { class: 'win__text win__text--center hint', text: 'Consejo: mejora tus sombras con el oro ganado o reparte puntos en la Ventana de estado.' }) : null,
+      !r.win && !ex ? el('p', { class: 'win__text win__text--center hint', text: 'Consejo: mejora tus sombras con el oro ganado o reparte puntos en la Ventana de estado.' }) : null,
       el('div', { class: 'win__actions' }, actions)
     ], { cls: 'modal--results', onClose: runAfterModal(toMap) });
   }
@@ -598,7 +686,7 @@ ES.app = (function () {
 
   function pause() {
     const B = BT.get();
-    if (!running || paused || !B || B.over) return;
+    if (!running || paused || !B || B.over || ST.isOpen()) return;   // durante una escena la batalla ya está parada
     paused = true;
     BT.setMove(0);
     SFX.musicDuck(true);
@@ -606,7 +694,7 @@ ES.app = (function () {
       UI.btn('Continuar', modalThen(resume), 'btn--primary', 'play'),
       UI.btn('Reiniciar', modalThen(function () { abandon(); startBattle(B.L.id); })),
       UI.btn('Abandonar', modalThen(function () { abandon(); open('map'); })),
-      UI.btn('Ganar ya (pruebas)', modalThen(function () { resume(); BT.debugWin(); }), 'btn--ghost')
+      UI.btn(B.L.endless ? 'Saltar oleada (pruebas)' : 'Ganar ya (pruebas)', modalThen(function () { resume(); BT.debugWin(); }), 'btn--ghost')
     ];
     UI.modal([
       el('h3', { class: 'win__title', text: 'PAUSA' }),
@@ -633,7 +721,7 @@ ES.app = (function () {
       el('p', { class: 'sys-tag', text: 'SISTEMA' }),
       el('h3', { class: 'win__title', text: 'Has sido elegido como Jugador' }),
       el('ul', { class: 'tips' }, [
-        tip('right', 'Mantén ◀ ▶ (o el dedo sobre el campo) para mover a Jinwoo. Ataca solo, cuerpo a cuerpo: acércalo a los enemigos.'),
+        tip('right', 'Mantén el dedo en el lado izquierdo o derecho de la pantalla para mover a Jinwoo. Ataca solo, cuerpo a cuerpo, y puede atravesar a los enemigos: los que dejes atrás seguirán hacia la Barrera.'),
         tip('army', 'Toca las sombras de abajo para invocarlas. Cuestan maná, que sube solo. Con AUTO (arriba) se invocan solas.'),
         tip('gate', 'Los enemigos sueltan oro y cristales de maná: pasa por encima para recogerlos.'),
         tip('slashes', 'Tus habilidades están a la derecha y se recargan con el tiempo.'),
@@ -687,39 +775,34 @@ ES.app = (function () {
      Controles
      ============================================================ */
 
-  function bindHold(btn, key) {
-    const down = function (ev) {
-      ev.preventDefault();
-      SFX.unlock();
-      try { btn.setPointerCapture(ev.pointerId); } catch (e) { /* */ }
-      held[key] = true;
-      btn.classList.add('is-down');
-    };
-    const up = function () { held[key] = false; btn.classList.remove('is-down'); };
-    btn.addEventListener('pointerdown', down);
-    btn.addEventListener('pointerup', up);
-    btn.addEventListener('pointercancel', up);
-    btn.addEventListener('lostpointercapture', up);
-    btn.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
-  }
-
+  /**
+   * Mover a Jinwoo: mantener el dedo en la mitad izquierda o derecha de la pantalla
+   * (como en el original, sin flechas). Admite varios dedos: manda el último que
+   * se ha apoyado, y arrastrar el dedo al otro lado cambia de sentido.
+   */
   function bindField() {
-    const toWorld = function (ev) {
+    const sideOf = function (ev) {
       const r = canvas.getBoundingClientRect();
-      return (ev.clientX - r.left) * (R.VIEW_H / r.height);
+      return ev.clientX - r.left < r.width / 2 ? -1 : 1;
+    };
+    const drop = function (ev) {
+      for (let i = touches.length - 1; i >= 0; i--) if (touches[i].id === ev.pointerId) touches.splice(i, 1);
     };
     canvas.addEventListener('pointerdown', function (ev) {
       if (UI.current() !== 'battle') return;
+      ev.preventDefault();
       SFX.unlock();
-      touchMove.active = true; touchMove.id = ev.pointerId; touchMove.x = toWorld(ev);
+      drop(ev);
+      touches.push({ id: ev.pointerId, side: sideOf(ev) });
       try { canvas.setPointerCapture(ev.pointerId); } catch (e) { /* */ }
     });
     canvas.addEventListener('pointermove', function (ev) {
-      if (touchMove.active && ev.pointerId === touchMove.id) touchMove.x = toWorld(ev);
+      for (let i = 0; i < touches.length; i++) if (touches[i].id === ev.pointerId) touches[i].side = sideOf(ev);
     });
-    const end = function (ev) { if (ev.pointerId === touchMove.id) touchMove.active = false; };
-    canvas.addEventListener('pointerup', end);
-    canvas.addEventListener('pointercancel', end);
+    canvas.addEventListener('pointerup', drop);
+    canvas.addEventListener('pointercancel', drop);
+    canvas.addEventListener('lostpointercapture', drop);
+    canvas.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
   }
 
   function bindKeys() {
@@ -759,8 +842,6 @@ ES.app = (function () {
       // tocar fuera de la ventana no cierra nada en batalla (evita salir sin querer)
       if (ev.target === UI.$.modal && UI.current() !== 'battle') UI.closeModal();
     });
-    bindHold(UI.$.btnLeft, 'left');
-    bindHold(UI.$.btnRight, 'right');
     UI.$.btnPause.addEventListener('click', function () { pause(); });
     UI.$.btnAuto.addEventListener('click', function () { if (!paused) toggleAuto(); });
     UI.$.btnSpeed.addEventListener('click', function () {

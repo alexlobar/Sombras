@@ -4,7 +4,7 @@
    Sube el número de CACHE al cambiar cualquier archivo; tiene
    que coincidir con VERSION en js/utils.js.
    ============================================================ */
-const CACHE = 'ejercito-sombras-v0.1.6';
+const CACHE = 'ejercito-sombras-v0.1.8';
 // Todas las apps de alexlobar.github.io comparten el almacén de cachés: solo se tocan las nuestras.
 const PREFIX = 'ejercito-sombras-v';
 
@@ -21,8 +21,10 @@ const ASSETS = [
   './js/store.js',
   './js/audio.js',
   './js/battle.js',
+  './js/people.js',
   './js/render.js',
   './js/ui.js',
+  './js/story.js',
   './js/app.js'
 ];
 

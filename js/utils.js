@@ -8,8 +8,8 @@ ES.utils = (function () {
 
   // Fuente de verdad de la versión. Tiene que coincidir con CACHE en sw.js
   // y con data-build en index.html (si no, el móvil puede mezclar archivos).
-  const VERSION = '0.1.6';
-  const BUILD_DATE = '2026-12-12';
+  const VERSION = '0.1.8';
+  const BUILD_DATE = '2026-12-13';
 
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function lerp(a, b, t) { return a + (b - a) * t; }
@@ -127,6 +127,8 @@ ES.utils = (function () {
     arise: ['M12 3v9', 'M8 7l4-4 4 4', 'M5 21c0-4 3-7 7-7s7 3 7 7', 'M9 17h.01', 'M15 17h.01'],
     eye: ['M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'],
     swap: ['M4 7h13', 'M14 3l4 4-4 4', 'M20 17H7', 'M10 13l-4 4 4 4'],
+    throw: ['M10 14L20 4', 'M20 4l-.7 3.7-3-3z', 'M7.5 11.5l5 5', 'M10 14l-3.5 3.5', 'M2.5 11h3', 'M3.5 15.5h2', 'M5.5 20h2'],
+    orb: ['M12 18a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z', 'M8.8 10.5a3.4 3.4 0 0 1 3.2-2.6', 'M7.5 21h9', 'M9.5 18.2l-.8 2.8', 'M14.5 18.2l.8 2.8'],
     hand: ['M7 11V5a1.5 1.5 0 0 1 3 0v5', 'M10 10V3.5a1.5 1.5 0 0 1 3 0V10', 'M13 10V5a1.5 1.5 0 0 1 3 0v6', 'M16 11V8a1.5 1.5 0 0 1 3 0v6c0 4-3 7-7 7s-6-2-7.5-5L3 12.5a1.5 1.5 0 0 1 2.5-1.5L7 13'],
     sound: ['M11 5L6 9H2v6h4l5 4z', 'M15.5 8.5a5 5 0 0 1 0 7', 'M19 5a10 10 0 0 1 0 14'],
     close: ['M6 6l12 12', 'M18 6L6 18'],

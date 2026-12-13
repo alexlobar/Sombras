@@ -263,6 +263,16 @@ canvas { display: block; }
 .gate.is-penalty .gate__rank { color: #ffb74d; border-color: rgba(255, 145, 0, 0.7); }
 .gate.is-penalty .gate__floor { color: #ffe0b2; border-color: rgba(255, 145, 0, 0.6); background: rgba(70, 25, 5, 0.7); font-size: 15px; }
 .prep__head.is-penalty .prep__title { color: #ffb74d; }
+/* Portal de las oleadas infinitas (0.1.8) */
+.gate.is-endless {
+  --rk: #5ad1ff; margin-left: 18px;
+  background: linear-gradient(90deg, rgba(6, 34, 58, 0.94), rgba(5, 10, 24, 0.9));
+  border-color: rgba(90, 209, 255, 0.5); box-shadow: 0 0 14px rgba(90, 209, 255, 0.18);
+}
+.gate.is-endless .gate__num { color: #8fe3ff; }
+.gate.is-endless .gate__rank { font-size: 24px; }
+.gate.is-endless .gate__floor { color: #d6f5ff; border-color: rgba(90, 209, 255, 0.55); background: rgba(6, 34, 58, 0.7); font-size: 15px; }
+.prep__head.is-endless .prep__title { color: #8fe3ff; }
 .gate__floor {
   flex: none; min-width: 34px; padding: 2px 6px; text-align: center; border-radius: 6px; font-weight: 800; font-size: 18px;
   color: #ffb3c6; border: 1px solid rgba(255, 61, 113, 0.5); background: rgba(58, 10, 40, 0.6);
@@ -311,6 +321,13 @@ canvas { display: block; }
 .unitcard--hunter { border-color: rgba(255, 213, 79, 0.45); }
 .unitcard--hunter .unitcard__name { color: #ffe082; }
 .sec-note { margin: -4px 0 8px; font-size: 12px; color: var(--muted); }
+.sec-note.is-warn { color: #ffb74d; }
+/* Retratos de busto en los menús (0.1.8) */
+.bust { flex: none; display: block; border-radius: 6px; background: radial-gradient(ellipse at 50% 35%, rgba(40, 60, 130, 0.55), rgba(5, 10, 24, 0.2) 70%); }
+.pic--face { border-radius: 50%; background: radial-gradient(circle at 50% 40%, rgba(60, 70, 120, 0.6), rgba(8, 12, 28, 0.9)); }
+.prep__hero { display: flex; gap: 10px; align-items: center; margin-top: 12px; padding: 6px 8px; border: 1px solid var(--line-soft); border-radius: 4px; background: rgba(8, 16, 34, 0.6); }
+.prep__hero .sec-note { margin: 0 0 2px; }
+.prep__heroname { margin: 0 0 2px; font-weight: 700; font-size: 13.5px; color: #a9b8ff; }
 .skillicon {
   width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%;
   border: 1px solid var(--purple); color: var(--violet); background: rgba(40, 20, 90, 0.5);
@@ -319,6 +336,8 @@ canvas { display: block; }
 /* ---------- 9. Estado ---------- */
 .status { display: flex; gap: 18px; align-items: flex-start; }
 .status__left { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 130px; }
+.status__pics { position: relative; }
+.status__pics .pic { position: absolute; right: -18px; bottom: -6px; }
 .status__name { font-weight: 700; letter-spacing: 0.1em; }
 .status__rank { font-size: 12px; color: var(--muted); text-align: center; }
 .status__right { flex: 1; min-width: 0; }
@@ -445,13 +464,19 @@ canvas { display: block; }
   position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: flex-end; gap: 10px;
   padding: 0 calc(10px + var(--safe-r)) calc(6px + var(--safe-b)) calc(10px + var(--safe-l));
 }
-.hud-move { display: flex; gap: 6px; flex: none; }
-.move {
-  width: 64px; height: 58px; border-radius: 10px; display: grid; place-items: center; cursor: pointer;
-  background: rgba(10, 20, 44, 0.55); border: 1px solid rgba(127, 220, 255, 0.35); color: rgba(200, 235, 255, 0.85);
-  touch-action: none;
+/* Mover: se mantiene pulsado un lado de la pantalla y ese borde se ilumina con una flecha */
+.edge {
+  position: absolute; top: 0; bottom: 0; width: 22vw; pointer-events: none; opacity: 0; transition: opacity 0.12s;
 }
-.move.is-down { background: rgba(63, 169, 255, 0.35); border-color: var(--cyan); box-shadow: 0 0 12px rgba(63, 169, 255, 0.6); }
+.edge--l { left: 0; background: linear-gradient(90deg, rgba(63, 169, 255, 0.2), rgba(63, 169, 255, 0)); }
+.edge--r { right: 0; background: linear-gradient(270deg, rgba(63, 169, 255, 0.2), rgba(63, 169, 255, 0)); }
+.edge::after {
+  content: ''; position: absolute; top: 50%; width: 16px; height: 16px; margin-top: -8px;
+  border: solid rgba(160, 225, 255, 0.85); border-width: 0 0 3px 3px; filter: drop-shadow(0 0 4px rgba(63, 169, 255, 0.9));
+}
+.edge--l::after { left: calc(16px + var(--safe-l)); transform: rotate(45deg); }
+.edge--r::after { right: calc(16px + var(--safe-r)); transform: rotate(-135deg); }
+.edge.is-on { opacity: 1; }
 /* El maná va a la izquierda de las unidades, en la misma fila, para no tapar el carril. */
 .hud-units { flex: 1; min-width: 0; display: flex; align-items: flex-end; justify-content: center; gap: 6px; }
 .hud-mana {
@@ -577,6 +602,65 @@ body:not([data-screen="battle"]) .toast { bottom: calc(18px + var(--safe-b)); }
   text-shadow: 0 0 16px rgba(63, 169, 255, 0.9), 0 0 4px #000;
 }
 .banner__sub { font-size: 14px; letter-spacing: 0.12em; color: var(--cyan); text-shadow: 0 1px 3px #000; }
+
+/* Escenas de la historia: retratos a los lados y cuadro de texto abajo (novela visual) */
+.story {
+  position: fixed; inset: 0; z-index: 28; overflow: hidden; cursor: pointer; -webkit-user-select: none; user-select: none;
+  background: linear-gradient(180deg, rgba(2, 4, 12, 0.2) 0%, rgba(2, 4, 12, 0.5) 45%, rgba(2, 4, 12, 0.9) 100%);
+  animation: storyIn 0.25s ease-out;
+}
+.story--menu {
+  background: radial-gradient(ellipse at 50% 40%, rgba(20, 30, 70, 0.9), rgba(2, 4, 12, 0.96) 70%);
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+}
+@keyframes storyIn { from { opacity: 0; } }
+.story__bust {
+  position: absolute; bottom: 0; height: min(80vh, 520px); width: auto; aspect-ratio: 200 / 240;
+  transition: filter 0.25s, transform 0.25s;
+  transform-origin: 50% 100%;
+}
+.story__bust--l { left: max(1vw, var(--safe-l)); }
+.story__bust--r { right: max(1vw, var(--safe-r)); }
+.story__bust.is-off { filter: brightness(0.42) saturate(0.6); transform: scale(0.95); }
+.story__box {
+  position: absolute; left: 50%; bottom: calc(10px + var(--safe-b)); transform: translateX(-50%);
+  width: min(760px, 94vw); min-height: 92px; padding: 10px 18px 14px;
+  background: rgba(6, 14, 32, 0.93); border: 1px solid var(--who, var(--line)); border-radius: 4px;
+  box-shadow: 0 0 18px rgba(0, 0, 0, 0.6), inset 0 0 22px rgba(63, 169, 255, 0.1);
+}
+.story__name { margin: 0 0 5px; font-size: 12.5px; font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; color: var(--who, var(--cyan)); }
+.story__box:not(.is-left):not(.is-sys) .story__name { text-align: right; }
+.story__text { margin: 0; min-height: 2.9em; font-size: clamp(15px, 2.4vh + 7px, 19px); line-height: 1.45; color: #eef4ff; }
+.story__box.is-sys { text-align: center; border-color: var(--cyan); box-shadow: 0 0 18px rgba(63, 169, 255, 0.35), inset 0 0 22px rgba(63, 169, 255, 0.18); }
+.story__box.is-sys .story__name { letter-spacing: 0.32em; }
+.story__box.is-sys .story__text { color: #d4ecff; }
+.story__hint { position: absolute; right: 14px; bottom: 5px; font-size: 11px; color: var(--who, var(--cyan)); opacity: 0; }
+.story__hint.is-on { opacity: 1; animation: hintBob 0.9s ease-in-out infinite; }
+@keyframes hintBob { 50% { transform: translateY(3px); } }
+.story__skip {
+  position: absolute; top: calc(8px + env(safe-area-inset-top, 0px)); right: calc(10px + var(--safe-r));
+  padding: 6px 12px; font: inherit; font-size: 12px; letter-spacing: 0.1em; color: #cfe0f7; cursor: pointer;
+  background: rgba(6, 14, 32, 0.8); border: 1px solid var(--line-soft); border-radius: 3px;
+}
+.story__skip:hover, .story__skip:focus-visible { border-color: var(--cyan); color: #fff; }
+
+/* Frase corta de un cazador en batalla (no pausa) */
+.quip {
+  position: fixed; top: calc(104px + env(safe-area-inset-top, 0px)); left: calc(10px + var(--safe-l)); z-index: 24;
+  display: flex; align-items: center; gap: 8px; max-width: min(330px, 60vw); padding: 4px 12px 4px 4px;
+  background: rgba(6, 14, 32, 0.9); border: 1px solid var(--who, var(--line)); border-radius: 28px 6px 6px 28px;
+  box-shadow: 0 0 12px rgba(0, 0, 0, 0.5); pointer-events: none;
+  animation: quipIn 0.25s ease-out; transition: opacity 0.35s, transform 0.35s;
+}
+.quip.is-out { opacity: 0; transform: translateX(-10px); }
+@keyframes quipIn { from { opacity: 0; transform: translateX(-14px); } }
+.quip__face { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--who, var(--line)); background: radial-gradient(circle at 50% 40%, rgba(120, 150, 220, 0.25), rgba(0, 0, 0, 0.5)); }
+.quip__name { margin: 0; font-size: 10px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: var(--who, var(--cyan)); }
+.quip__text { margin: 1px 0 0; font-size: 13px; line-height: 1.3; color: #eef4ff; }
+
+/* Ajustes → Ver escenas */
+.scenes { display: grid; gap: 6px; margin: 8px 0; }
+.scenes .btn { width: 100%; justify-content: flex-start; text-align: left; }
 
 .fatal { padding: 24px; max-width: 700px; margin: 0 auto; }
 .fatal pre { white-space: pre-wrap; font-size: 12px; background: #0b1020; padding: 10px; border: 1px solid #333; -webkit-user-select: text; user-select: text; }

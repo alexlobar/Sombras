@@ -6,10 +6,15 @@ Mecánicas inspiradas en *Army of Darkness: Defense* y ambientación de *Solo
 Leveling*. **Proyecto personal, no comercial**; todo el arte y el sonido se
 generan por código. El diseño completo está en [DISENO.md](DISENO.md).
 
-Versión actual: **alpha 0.1.6** (apartado «Novedades» en la pantalla de inicio).
-La 0.1.6 trae a Jinwoo **solo cuerpo a cuerpo** (empieza a puñetazos, luego la
-daga), la **Tienda del Sistema** (pociones y equipo), la **invocación
-automática**, **logros y títulos** y **música generada** por tipo de Puerta.
+Versión actual: **alpha 0.1.8** (apartado «Novedades» en la pantalla de inicio).
+La 0.1.8 trae dos habilidades a distancia que se ganan como en la serie: la
+**Mano del Gobernante** (Puerta 3, lanza la daga y vuelve) y el **Orbe de la
+Avaricia** (piso 10, esfera que estalla). Las sombras son **azul oscuro** hasta
+conseguir el Orbe, y entonces pasan a **morado**. Además: el **Portal de las
+oleadas infinitas** (jefes de todas las Puertas y, cada 10 oleadas, Cerbero,
+Baruka, la Estatua del Dios, Vulcan o Baran), un **aviso de enemigos colados**,
+Igris y Kargalgan con el dibujo nuevo, retratos en Preparación y en la Ventana
+de estado, y una escena al extraer cada sombra.
 Lo que trae cada versión se ve dentro del juego, en **Novedades**.
 
 ---
@@ -28,6 +33,10 @@ clásicos (no módulos). Se juega con el teclado:
 | Q / E | Habilidades |
 | R | Llamar al cazador aliado |
 | Esc, P o Espacio | Pausa |
+| Clic, Intro o Espacio | Seguir un diálogo (Esc lo salta) |
+
+En el móvil, Jinwoo se mueve **manteniendo el dedo en la mitad izquierda o
+derecha** de la pantalla; los botones de abajo siguen funcionando aparte.
 
 Abierto así no hay modo sin conexión ni instalación; para eso, publícalo.
 
@@ -65,7 +74,7 @@ Queda con su icono, a pantalla completa, en horizontal y funcionando sin conexi�
 
 1. Sube la versión en **tres sitios** que deben coincidir:
    - `VERSION` (y `BUILD_DATE`) en `js/utils.js`;
-   - `CACHE` en `sw.js` (`ejercito-sombras-v0.1.6`, por ejemplo);
+   - `CACHE` en `sw.js` (`ejercito-sombras-v0.1.8`, por ejemplo);
    - `data-build` en `index.html`.
 
    Y añade arriba del todo en `CHANGELOG` (`js/data.js`) lo que trae la
@@ -146,6 +155,21 @@ Usa solo sonidos tuyos o con licencia libre, nunca sacados del anime.
 - Tienda: si los precios encajan con el oro que sacas, si usas las pociones y
   si los botones de poción (arriba a la izquierda) se tocan bien.
 - AUTO: si invoca con sentido o prefieres hacerlo a mano.
+- Control por mitades (0.1.7): si el dedo choca con los botones de invocar o
+  de habilidades, y si se entiende sin las flechas.
+- Movimiento libre (0.1.7): si atravesar enemigos hace las Puertas más fáciles
+  o más difíciles, y si cuesta ver qué enemigos se te han colado hacia la Barrera.
+- Dibujo de los personajes: si Jinwoo y los cazadores se reconocen bien en
+  pequeño, y si alguna animación (correr, golpes) queda rara.
+- Diálogos: si son demasiado largos, si alguna escena sobra o falta, y si las
+  frases en batalla tapan algo.
+- Mano del Gobernante y Orbe (0.1.8): si se notan útiles, si el Orbe compensa
+  su recarga de 16 s y si el cambio de azul a morado se aprecia.
+- Portal infinito (0.1.8): hasta qué oleada llegas, si el oro que da compensa
+  el tiempo, y si los grandes jefes (cada 10 oleadas) son un salto demasiado
+  brusco. Con el bot de pruebas se llega a la oleada 31–52.
+- Aviso de enemigos colados (0.1.8): si la flecha roja del borde izquierdo se
+  ve a tiempo y no tapa nada.
 - Música: si alguna cansa o se oye demasiado; el volumen está en Ajustes.
 - Botones pequeños, toques que no responden, cosas tapadas por el pulgar.
 - Tirones (sobre todo con muchas unidades) y el modelo de móvil.
@@ -160,12 +184,14 @@ Usa solo sonidos tuyos o con licencia libre, nunca sacados del anime.
 | `index.html` | Pantallas y HUD; carga los scripts en orden |
 | `css/styles.css` | Estilo «ventana del Sistema», HUD y pantallas |
 | `js/utils.js` | Versión, utilidades e iconos SVG |
-| `js/data.js` | **Todos los números**: sombras, enemigos, jefes, habilidades, armas, Tienda (pociones y equipo), títulos, Puertas, mejoras, misión diaria y Zona de penalización; y las Novedades (`CHANGELOG`) |
+| `js/data.js` | **Todos los números**: sombras, enemigos, jefes, habilidades, armas, Tienda (pociones y equipo), títulos, Puertas, mejoras, misión diaria y Zona de penalización; los **diálogos** (`STORY`, `QUIPS`, `CAST`) y las Novedades (`CHANGELOG`) |
 | `js/store.js` | Partida en `localStorage` (`ejercito-sombras.v1`), compras, títulos, misión diaria (sorteo, progreso, recompensa), copias de seguridad |
 | `js/audio.js` | Efectos y música generados (Web Audio) y bloque `FILES` para sonidos propios |
 | `js/battle.js` | Simulación de la batalla (sin dibujo) |
-| `js/render.js` | Dibujo en el lienzo: personajes, escenarios, efectos, cámara |
+| `js/people.js` | Jinwoo y los cazadores: esqueleto, animaciones (correr, golpes) y retratos de los diálogos |
+| `js/render.js` | Dibujo en el lienzo: sombras, enemigos, escenarios, efectos, cámara |
 | `js/ui.js` | Pantallas, HUD, ventanas y mensajes del Sistema |
+| `js/story.js` | Escenas de diálogo con retratos y frases de los cazadores en batalla |
 | `js/app.js` | Arranque, navegación, bucle de juego, controles, instalación |
 | `sw.js` | Caché sin conexión (solo borra sus propias cachés `ejercito-sombras-v…`) |
 | `manifest.json`, `icon*.png`, `icon.svg` | Instalación como app |

@@ -6,7 +6,7 @@
 > textos de ninguna de las dos obras: todo el dibujo se genera por código y los
 > sonidos y la música se sintetizan en el propio navegador.
 
-Versión del documento: alpha 0.1.6 (12/12/2026).
+Versión del documento: alpha 0.1.8 (13/12/2026).
 
 ---
 
@@ -31,7 +31,8 @@ de Android en APKPure.
 | Mecánica del original | Cómo la hemos traído |
 |---|---|
 | Un solo carril horizontal, castillo a la izquierda y enemigos desde la derecha | Igual: Barrera a la izquierda, Puerta a la derecha, mundo de 1600 px con cámara que sigue al cazador |
-| El héroe (Ash) se mueve manteniendo pulsado izquierda/derecha y ataca solo | Jinwoo: botones ◀ ▶ (o mantener el dedo en el campo) y ataca solo, **siempre cuerpo a cuerpo** (desde la 0.1.6 no hace daño a distancia) |
+| El héroe (Ash) se mueve manteniendo pulsado izquierda/derecha y ataca solo | Jinwoo: **mantener el dedo en la mitad izquierda o derecha** de la pantalla (sin flechas desde la 0.1.7) y ataca solo, **siempre cuerpo a cuerpo**. Solo hace daño a distancia con dos habilidades que se ganan como en la serie: Mano del Gobernante y Orbe de la Avaricia (0.1.8). Arcos y flechas, solo las sombras |
+| El héroe atraviesa a los enemigos: no hace de muro | Igual desde la 0.1.7: Jinwoo pasa entre ellos; los que tiene delante y a su alcance le pegan, y los que deja atrás no se giran y siguen hacia la Barrera |
 | El héroe tiene que pasar por encima del botín para recogerlo (riesgo/recompensa) | Oro y maná caen al suelo y Jinwoo los recoge al pisarlos; desaparecen a los 14 s |
 | Si muere el héroe, pierdes | Igual. Para compensar, se cura solo si pasa 3 s sin recibir daño |
 | Recurso de invocación que se recarga solo + bonus que sueltan los enemigos | **Maná**: sube por segundo y algunos enemigos sueltan cristales |
@@ -71,10 +72,19 @@ estética de la película, la música y los niveles concretos.
 - **Cazadores aliados**: Lee Joo-Hee, Yoo Jinho, Baek Yoonho, Choi Jong-In y
   Cha Hae-In acuden a la «llamada de ayuda» unos segundos.
 - **Cambio de clase**: Nigromante (Puerta 3) y Monarca de las Sombras (Puerta 10).
-  **El aspecto de Jinwoo cambia con la clase**: Rango E (chaqueta, sin aura),
-  Nigromante (abrigo largo y estela azul) y Monarca (abrigo con armadura, ojos
-  morados y aura grande).
+  **El aspecto de Jinwoo cambia con la clase**: Rango E (sudadera, vaqueros y
+  zapatillas, sin aura), Nigromante (abrigo largo, ojos azules y estela) y
+  Monarca (abrigo con armadura y hombreras, ojos morados y aura grande).
 - Mensajes del Sistema en ventanas azules brillantes y alertas en rojo.
+- **Diálogos de la historia** (0.1.7) con retratos animados de Jinwoo, el
+  Sistema y los cazadores. Los textos son propios: siguen la historia a grandes
+  rasgos, sin copiar frases del anime ni del manhwa. Desde la 0.1.8, al extraer
+  cada sombra hay una escena corta con su retrato.
+- **Color de las sombras** (0.1.8): azul oscuro (humo, contorno, ojos y aura de
+  Jinwoo) hasta conseguir el **Orbe de la Avaricia**; desde entonces, morado y
+  un 10 % más de daño. En la serie el Orbe es la sangre petrificada de Vulcan y
+  potencia la magia; aquí se gana al vencer a Vulcan en el piso 10 y se nota en
+  todo el ejército. Los colores están en `SHADE` (`js/data.js`).
 
 ## 4. Sistemas y números (alpha)
 
@@ -105,9 +115,16 @@ Todos los números están en `js/data.js` para poder equilibrar sin tocar la ló
 | Mutilación | 7 s | 5 golpes rapidísimos a lo que tiene justo delante: 70 % cada uno, hasta 3 enemigos. Si no hay nadie cerca, no se gasta | Inicio |
 | Embestida | 6 s | Salto hacia delante atravesando enemigos (160 %), invulnerable | Inicio |
 | ¡Levántate! | 14 s | Alza cadáveres cercanos como sombras | Puerta 3 |
+| Mano del Gobernante (0.1.8) | 9 s | Lanza la daga (140 %, puede ser crítico) a los 3 enemigos más cercanos que tiene delante, hasta 340 px; la daga vuelve sola. Con dos dagas, dos a cada uno. A puñetazos no se puede usar | Vencer a Igris, Puerta 3 |
 | Sed de sangre | 18 s | Enemigos cercanos más lentos y vulnerables | Puerta 5 |
 | Intercambio de sombras | 25 s | Jinwoo vuelve a la Barrera y se cura un 25 % | Puerta 7 |
 | Autoridad del Gobernante | 22 s | Empuja y daña (150 %) a lo que tiene cerca, delante (210 px; antes 420) | Puerta 9 |
+| Orbe de la Avaricia (0.1.8) | 16 s | Esfera roja (260 %) que estalla en área (70 px) en el grupo más denso de los 5 enemigos más cercanos, hasta 420 px. Mientras se tenga, sombras moradas y +10 % de daño | Vencer a Vulcan, piso 10 |
+
+Daño por segundo de referencia (en veces el daño de Jinwoo): Mutilación ≈ 1,5
+pero solo pegado al enemigo; Mano ≈ 0,47 con una daga y ≈ 0,93 con dos, pero a
+distancia. Las partidas que ya habían despejado la Puerta 3 o el piso 10 reciben
+la Mano o el Orbe al cargar.
 
 Hasta la 0.1.5 la primera habilidad era «Tormenta de dagas» (dagas lanzadas a
 distancia). En la 0.1.6 pasa a ser Mutilación, cuerpo a cuerpo; en la partida
@@ -147,7 +164,9 @@ quedan para más adelante. El daño es relativo a la daga de acero (100 %).
 - **Defensa**: Jinwoo pelea en primera línea y recibe un 15 % menos de daño
   (más lo que den las armaduras de la Tienda).
 - El dibujo cambia con el arma: guardia de boxeo con los puños, una daga en la
-  mano delantera (y directos con la otra) o una daga en cada mano.
+  mano delantera (y directos con la otra) o una daga en cada mano. Cada hoja
+  tiene su forma (la de Kasaka curva y verde, la de Baruka larga, las de Baran
+  con rayos).
 
 Al conseguir un arma mejor se equipa sola; se cambia en la Ventana de estado.
 
@@ -233,6 +252,18 @@ recibe al abrir los títulos que ya cumple.
 - **Ataques con aviso**: Vulcan, Baran y la Estatua marcan círculos en el suelo
   (naranjas, azules o rojos) y el golpe cae un segundo después. Baran y la
   Estatua apuntan primero a Jinwoo: muévete en cuanto los veas.
+- **Portal de las oleadas infinitas** (0.1.8, se abre al despejar la Puerta 3;
+  id 800): oleadas sin fin generadas con semilla. Cada bloque de 10 oleadas son
+  3 portales de la rotación (3 oleadas cada uno, con su decorado y su música; la
+  tercera trae a su jefe) y un **gran jefe** en la décima: Cerbero, Baruka, la
+  Estatua del Dios, Vulcan y Baran, por turnos. Orden de los portales: 1, 2,
+  Kasaka, 3, 4, 5, 6, Castillo del Demonio, 8, 9 y 10. Fuerza de los enemigos
+  0,85 + 0,045·n; presupuesto 8 + 1,6·n; los jefes salen con la fuerza de su
+  Puerta reescalada a esa altura (los grandes, ×1,15 y con escolta más corta).
+  Entre oleadas, 7 s (más lento si sigue vivo un jefe). Se acaba cuando cae
+  Jinwoo o la Barrera; guarda el récord y da 12·w + 0,6·w² de oro (w =
+  oleadas superadas: 10 → 180, 30 → 900, 50 → 2100). Para probar, el menú de
+  pausa tiene «Saltar oleada (pruebas)», como el «Ganar ya» de las Puertas.
 
 ### Misión diaria y Zona de penalización (0.1.5)
 
@@ -261,8 +292,43 @@ Puerta 1 y cambia a medianoche (hora del móvil).
   100 + 25·P de oro y 1 punto de estado; si caes, no pierdes nada y puedes
   repetir ese día.
 
+### Personajes y diálogos (0.1.7)
+
+- **Dibujo** (`js/people.js`): Jinwoo y los cinco cazadores comparten un
+  esqueleto de perfil con proporciones reales (unas 7 cabezas), piernas con
+  cinemática inversa para que los pies pisen sin patinar al correr, brazos que
+  acompañan la zancada, y golpes por fotogramas clave (preparación, impacto y
+  recogida, con estela en los tajos). Ropa por capas con pliegues y pelo por
+  mechones que se mueve. Cada cazador tiene su ropa y su arma (Joo-Hee con
+  bastón, Jinho con escudo, Jong-In con traje rojo y gafas, Hae-In con espada).
+- **Escenas**: una al entrar por primera vez en cada Puerta y otra al
+  despejarla; además, la primera vez que abres la Tienda o la Misión diaria, al
+  entrar en la Zona de penalización y en el primer piso del castillo. Pausan la
+  batalla, se pasan tocando y se pueden saltar. Solo salen una vez (se guardan
+  en la partida) y se vuelven a ver en *Ajustes → Historia → Ver escenas*.
+- **Frases en batalla**: sin parar el juego, con un retrato pequeño arriba a
+  la izquierda. Cada cazador dice algo al llamarlo; Jinwoo cuando sale el jefe
+  y una vez por batalla si le queda menos del 30 % de vida.
+- Todo se apaga con *Ajustes → Historia → Diálogos de la historia*.
+- **Igris y Kargalgan** (0.1.8) pasan al dibujo de `people.js`: Igris con
+  armadura carmesí, yelmo cerrado con penacho, capa y espadón a dos manos;
+  Kargalgan como gran chamán orco (colmillos, tocado de plumas y hueso, túnica y
+  bastón de calavera con gema). Como jefes van en sus colores; como sombras
+  (Igris y Tusk), con la paleta de sombra del momento (azul o morada).
+- **Retratos** (0.1.8): busto de Jinwoo en la Preparación (con aviso si llevas
+  la Mano del Gobernante sin daga) y en la Ventana de estado; caras de los
+  cazadores al elegirlos y en el botón de batalla; busto de cada sombra en su
+  escena de extracción (encuadre según su silueta: humanos de pecho para
+  arriba, bestias enteras).
+
 ### Batalla
 
+- **Movimiento libre** (0.1.7): Jinwoo no bloquea a nadie. Los enemigos solo
+  atacan a lo que tienen delante; si Jinwoo los rebasa, siguen su camino hacia
+  la Barrera. Los voladores sí se giran para perseguir a su objetivo.
+- **Aviso de enemigos colados** (0.1.8): si hay enemigos fuera de la pantalla
+  por la izquierda, una flecha roja late en el borde con cuántos son; late más
+  rápido y más fuerte cuanto más cerca están de la Barrera.
 - Preparación de 3,5 s, oleadas generadas con semilla fija por Puerta (siempre
   iguales), 9 s entre oleadas (2,5 s si el campo está vacío; **se alarga** si
   quedan más de 8 enemigos en pie, para que no se amontonen).
@@ -319,11 +385,27 @@ y la campaña entera pide 14–22 intentos para 13 Puertas. Casi todas las caíd
 son contra jefes: la reina hormiga (Puerta 9) ataca de lejos y el rey hormiga
 (Puerta 10) pega muy rápido. Ahí toca retirarse a tiempo o beber pociones.
 
+En la 0.1.7 (movimiento libre) se repitieron 6 campañas: la campaña entera
+pide 13–20 intentos, prácticamente igual que antes. Con AUTO y pociones casi
+todo sale a la primera; sin ayudas, la Puerta 9 (reina hormiga) sigue siendo el
+muro, con 2–5 intentos. Atravesar enemigos no rompe el equilibrio porque el bot
+pelea delante de sus sombras: los que se cuelan se los comen ellas.
+
+En la 0.1.8 el bot lleva la Mano del Gobernante y ¡Levántate! desde la Puerta 3:
+4 campañas piden 13–15 intentos (con y sin ayudas), sin muros nuevos. En el
+portal infinito, con el ejército del final de la campaña, llega a la oleada
+31–52 (10–20 minutos); cae siempre Jinwoo, contra la Estatua del Dios (30) o
+Baran (50), nunca la Barrera. Con el Orbe no sale una ventaja clara en tan pocas
+partidas: el +10 % de las sombras se nota poco al lado de lo que pesa que
+Jinwoo sobreviva.
+
 ## 5. Técnica
 
 - HTML + CSS + JavaScript sin librerías ni compilación, como el resto de apps.
 - Lienzo (`canvas`) con simulación a paso fijo de 1/60 s; arte vectorial
-  dibujado por código (siluetas, ojos brillantes, fondos con paralaje).
+  dibujado por código (siluetas, ojos brillantes, fondos con paralaje). Los
+  personajes humanos van con esqueleto y animación propios (`js/people.js`) y
+  los diálogos en `js/story.js`, con los textos en `js/data.js`.
 - Sonido y música sintetizados con Web Audio (sin archivos; se pueden cambiar
   por archivos propios con el bloque `FILES` de `js/audio.js`).
 - Partida en `localStorage` (clave `ejercito-sombras.v1`), copia de seguridad
@@ -348,16 +430,34 @@ son contra jefes: la reina hormiga (Puerta 9) ataca de lejos y el rey hormiga
 - [x] Jinwoo solo cuerpo a cuerpo (puños → daga → resto), Tienda del Sistema
       con pociones y equipo, invocación automática, logros y títulos, música
       generada y sonido propio de cada cazador (0.1.6).
+- [x] Jinwoo y cazadores con proporciones reales y animación nueva, diálogos
+      de la historia con retratos, movimiento libre atravesando enemigos y
+      control tocando las mitades de la pantalla (0.1.7).
+- [x] Mano del Gobernante y Orbe de la Avaricia, sombras azules → moradas,
+      portal de oleadas infinitas con jefes de todas las Puertas, aviso de
+      enemigos colados, Igris y Kargalgan con el dibujo nuevo, retratos y
+      escenas de extracción (0.1.8).
 - [x] Copia de seguridad y modo pruebas (+500 oro, +1 nivel, desbloquear todo,
       abrir la Zona de penalización).
 - [ ] Jugarla en el móvil y apuntar: dificultad, controles, tamaño de botones,
       rendimiento, cosas que no se entienden.
 
+### Pendiente de decidir (guardado)
+- **Más personajes** (propuesta 2 de la 0.1.6, guardada): antes de añadirlos,
+  hacer un **listado completo** de todo lo que hay en el juego (personajes,
+  sombras, enemigos, jefes, armas, Puertas) y de lo que falta de la serie.
+- **Armas a distancia** para Jinwoo: decidido en la 0.1.8. Solo dos
+  habilidades, ganadas como en la serie (Mano del Gobernante y Orbe de la
+  Avaricia); los arcos y flechas, solo para las sombras.
+- **Rodar/esquivar** y **vibración** (propuestas de la 0.1.7): no aprobadas por
+  ahora.
+
 ### Beta
 - Más sombras (p. ej. Bellion), más personajes y más enemigos voladores.
-- Armas a distancia para Jinwoo.
-- Personajes más realistas: sprites dibujados a mano o recursos con licencia
-  libre (CC0), nunca arte sacado del anime ni del juego original.
+- Enemigos y jefes con el mismo nivel de dibujo que Jinwoo y los cazadores
+  (hechos Igris y Kargalgan en la 0.1.8; faltan el resto).
+- Si algún día hace falta más detalle: sprites dibujados a mano o recursos con
+  licencia libre (CC0), nunca arte sacado del anime ni del juego original.
 - Tus propios sonidos y músicas (el juego ya está preparado).
 - Ajuste fino de la dificultad con tus notas de la alpha.
 
