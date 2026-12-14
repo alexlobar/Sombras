@@ -6,7 +6,8 @@
 > textos de ninguna de las dos obras: todo el dibujo se genera por código y los
 > sonidos y la música se sintetizan en el propio navegador.
 
-Versión del documento: alpha 0.1.8 (13/12/2026).
+Versión del documento: alpha 0.2.0 (14/12/2026). El inventario completo del
+contenido (y lo que falta de la serie) está en [CONTENIDO.md](CONTENIDO.md).
 
 ---
 
@@ -320,9 +321,49 @@ Puerta 1 y cambia a medianoche (hora del móvil).
   cazadores al elegirlos y en el botón de batalla; busto de cada sombra en su
   escena de extracción (encuadre según su silueta: humanos de pecho para
   arriba, bestias enteras).
+- **Jinwoo al estilo del anime** (0.1.9): de perfil (`jinwooSide` en
+  `people.js`) y en el retrato, flequillo negro desordenado que tapa la frente
+  y cae hasta las cejas (en el retrato, un mechón entre los ojos), cara fina en
+  V con la barbilla en punta, ojo rasgado con iris que brilla (azul o morado) y
+  cejas serias. Postura de reposo erguida con la daga baja apuntando al frente;
+  al correr se inclina menos y la estela de los ojos solo sale al moverse o
+  atacar.
+- **Mismo tamaño** (0.1.9): los cazadores aliados se dibujan a la escala de
+  Jinwoo (antes un 20 % más pequeños); Baek Yoonho, algo más grande.
+- **Retratos** (0.1.9): el pelo se rellena en dos pasos (`fillBase` y luego los
+  mechones) para que el flequillo no deje la frente a rayas.
+- **Jinwoo a partir del anime** (0.2.0): retrato propio (`jinwooBust`):
+  mechones gruesos en punta (`clump`) con su sombra en la frente, ojos rasgados
+  que brillan bajo el flequillo, cara larga en V, cuello largo y ancho con
+  tendones, nuez y clavículas, y luz de contorno. En batalla, proporciones
+  propias (`PR_JW`, unas 8 cabezas), tronco en V con hombros marcados, abrigo
+  hasta la rodilla con la camiseta clara y dagas del revés.
+- **Remate de Jinwoo** (0.2.0): cada tercer golpe del combo (no en la ráfaga de
+  Mutilación) gira sobre sí mismo con un anillo de luz y acaba con un barrido
+  largo (con dos dagas, un tajo en cruz). Las curvas de cada tajo están en
+  `SWING`. La embestida deja 5 siluetas del color de las sombras.
+- **Monstruos con esqueleto** (0.2.0): todo lo que es `body: 'human'` (y el
+  rey hormiga) se dibuja con `drawPerson`; la ficha sale de su `art` en
+  `autoSpec` (cabeza goblin, orco, elfo, demonio, insecto, yelmo o humana con
+  capucha/sombrero/corona; ropa de guerrero, túnica, armadura, chamán o
+  caparazón; maza, hacha, lanza, arco y garras). Con más de 14 figuras en
+  pantalla (6 si el móvil va por debajo de 40 fps) la tropa se dibuja sin
+  sombreados finos (`pose.lite`).
+- **Códice** (0.2.0): pantalla `scr-codex` (botón en el inicio) con pestañas de
+  sombras, enemigos, jefes y cazadores; ficha con dibujo, cifras, habilidades y
+  dónde sale. Se considera visto un enemigo o jefe con `hunt[id] > 0`, una
+  sombra con `units[id] > 0` y un cazador al desbloquearlo.
 
 ### Batalla
 
+- **Cámara** (0.1.9): se ve una franja de 222 unidades de alto (Cerca, por
+  defecto), 262 (Media) o 310 (Lejos, la de antes). Se cambia en *Ajustes →
+  Cámara en batalla*. El suelo queda siempre al 74 % de la altura de la
+  pantalla, y en Cerca caben los jefes más altos.
+- **Extracción en escena** (0.1.9): al pulsar «¡Levántate!» se cierra el aviso,
+  la cámara se centra en el jefe caído y la sombra sale del suelo (1,8 s) con
+  columna, anillo y humo, mirando a Jinwoo; después va su escena y el aviso de
+  extracción completada.
 - **Movimiento libre** (0.1.7): Jinwoo no bloquea a nadie. Los enemigos solo
   atacan a lo que tienen delante; si Jinwoo los rebasa, siguen su camino hacia
   la Barrera. Los voladores sí se giran para perseguir a su objetivo.
@@ -437,15 +478,21 @@ Jinwoo sobreviva.
       portal de oleadas infinitas con jefes de todas las Puertas, aviso de
       enemigos colados, Igris y Kargalgan con el dibujo nuevo, retratos y
       escenas de extracción (0.1.8).
+- [x] Cámara más cerca (ajustable), Jinwoo redibujado al estilo del anime con
+      postura nueva, cazadores a la escala de Jinwoo, extracción con la sombra
+      saliendo del suelo y listado completo del contenido (0.1.9).
+- [x] Jinwoo a partir del anime (retrato y cuerpo), dagas del revés con remate
+      giratorio, Códice, y monstruos, jefes y sombras con el esqueleto de
+      Jinwoo (0.2.0).
 - [x] Copia de seguridad y modo pruebas (+500 oro, +1 nivel, desbloquear todo,
       abrir la Zona de penalización).
 - [ ] Jugarla en el móvil y apuntar: dificultad, controles, tamaño de botones,
       rendimiento, cosas que no se entienden.
 
 ### Pendiente de decidir (guardado)
-- **Más personajes** (propuesta 2 de la 0.1.6, guardada): antes de añadirlos,
-  hacer un **listado completo** de todo lo que hay en el juego (personajes,
-  sombras, enemigos, jefes, armas, Puertas) y de lo que falta de la serie.
+- **Más personajes** (propuesta 2 de la 0.1.6, guardada): el **listado
+  completo** ya está hecho (0.1.9, [CONTENIDO.md](CONTENIDO.md)), con una lista
+  de candidatos de la serie. Falta elegir cuáles entran.
 - **Armas a distancia** para Jinwoo: decidido en la 0.1.8. Solo dos
   habilidades, ganadas como en la serie (Mano del Gobernante y Orbe de la
   Avaricia); los arcos y flechas, solo para las sombras.

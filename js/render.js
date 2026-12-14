@@ -8,8 +8,11 @@ window.ES = window.ES || {};
 ES.render = (function () {
   'use strict';
   const U = ES.utils;
-  const VIEW_H = 310;          // alto del mundo visible, en unidades del juego (menos = personajes más grandes)
+  // Alto del mundo visible, en unidades del juego (menos = cámara más cerca y personajes más grandes).
+  // Se elige en Ajustes → Cámara; «cerca» es la de por defecto, como en los juegos de defensa de carril.
+  const ZOOM = { cerca: 222, media: 262, lejos: 310 };
   const GROUND_AT = 0.74;      // el carril queda a este alto de la pantalla, por encima de los botones
+  function viewH(B) { return ZOOM[B && B.zoom] || ZOOM.cerca; }
 
   /* ---------- Brillos (sprites cacheados: shadowBlur es caro en móvil) ---------- */
   const glowCache = {};
@@ -1107,16 +1110,36 @@ ES.render = (function () {
   const RIM = { e: ['#6f7c99', '#9fb0cc'], nigro: ['#6b4dff', '#3f7bff'], monarca: ['#8a3dff', '#c060ff'] };
   const RIM_B = { e: RIM.e, nigro: ['#2f4dff', '#3f8bff'], monarca: ['#3a3dff', '#5f86ff'] };
 
+  // 0.2.0: todas las figuras de dos piernas (Jinwoo, cazadores, monstruos humanoides, soldados
+  // de sombra y el rey hormiga) usan el esqueleto de people.js
+  const kingCache = new WeakMap();
+  let crowd = false;                                    // muchas figuras en pantalla: detalle ligero
+  let crowdMax = 14, frameAvg = 1 / 60, lastDraw = 0;
+  function personArt(art) {
+    if (art.body === 'ant' && art.kind === 'king') {
+      let k = kingCache.get(art);
+      if (!k) {
+        k = { body: 'human', skin: art.shell || '#3a2a20', cloth: art.shell || '#2b1d14', weapon: 'claws', helm: 'antennae',
+          accent: art.accent, eye: art.eye, bulk: 1.1, height: 1.15 };
+        kingCache.set(art, k);
+      }
+      return k;
+    }
+    return art.body === 'jinwoo' || art.who || art.body === 'human' ? art : null;
+  }
+
   /** Dibuja una figura en (0,0) = sus pies, mirando a +x. */
   function drawFigure(ctx, art, shadow, hurt, pose, mono) {
-    // Jinwoo y los cazadores aliados: dibujo «realista» de people.js
-    if (art.body === 'jinwoo' || art.who) {
+    // Jinwoo, cazadores y humanoides: dibujo «realista» de people.js
+    const pa = personArt(art);
+    if (pa) {
+      art = pa;
       const PPL = ES.people;
       pose.hurt = hurt;
       // Igris y Tusk de sombra: el mismo dibujo con la paleta de sombra y un contorno de color
       pose.shade = shadow ? tone : '';
       pose.tone = tone;                                   // el aura de Jinwoo va con el tono de sus sombras
-      if (shadow && !mono) {
+      if (shadow && !mono && !pose.lite) {
         ctx.save(); ctx.translate(-0.9, -0.6); PPL.drawPerson(ctx, art, pose, SH().rim); ctx.restore();
       }
       if (mono || art.body !== 'jinwoo') { PPL.drawPerson(ctx, art, pose, mono || null); return; }
@@ -1171,16 +1194,18 @@ ES.render = (function () {
     ctx.save();
     let rising = 0;
     if (e.riseT > 0) {
-      rising = Math.min(1, e.riseT / 0.5);
+      rising = Math.min(1, e.riseT / (e.riseDur || 0.5));
+      if (e.riseDur) rising = rising * rising * (3 - 2 * rising);   // extracción: sube suave, sin tirón
       ctx.beginPath();
-      ctx.rect(e.x - 80, fy - 200, 160, 202);
+      ctx.rect(e.x - 120, fy - 260, 240, 262);
       ctx.clip();
     }
-    ctx.translate(e.x, by + rising * 46 * s);
+    ctx.translate(e.x, by + rising * (e.riseDur ? 66 : 46) * s);   // la extracción sale entera desde bajo tierra
     ctx.scale(e.dir * s, s);
     if (rot) ctx.rotate(rot);
-    const pose = { walk: e.walk, moving: e.moving && !e.dead, atk: e.dead ? 0 : e.atkAnim, alt: e.alt, time: time, seed: e.id };
-    if (e.art.body === 'jinwoo' || e.art.who) {
+    const pose = { walk: e.walk, moving: e.moving && !e.dead, atk: e.dead ? 0 : e.atkAnim, alt: e.alt, time: time, seed: e.id,
+      combo: e.combo || 0, rush: e.rushN > 0, lite: crowd && !e.hero && !e.boss && !e.hunter && !e.ally };
+    if (personArt(e.art)) {
       // Paso suave entre guardia y carrera (sin saltos al arrancar o pararse)
       const dt = U.clamp(time - (e.rbT == null ? time : e.rbT), 0, 0.1);
       const want = pose.moving ? 1 : 0;
@@ -1189,18 +1214,28 @@ ES.render = (function () {
       pose.blend = e.rb;
       pose.scale = s;                                   // para que los pies no patinen
     }
-    // Embestida de Jinwoo: siluetas moradas que se quedan atrás
+    // Embestida de Jinwoo: estela de sombra (siluetas del color de sus sombras que se quedan atrás)
     if (e.hero && e.dashT > 0 && !e.dead) {
-      for (let k = 3; k >= 1; k--) {
+      for (let k = 5; k >= 1; k--) {
         ctx.save();
-        ctx.globalAlpha = alpha * 0.4 * (1 - k / 4);
-        ctx.translate(-k * 9, 0);
-        drawFigure(ctx, e.art, false, false, pose, SH().main);
+        ctx.globalAlpha = alpha * 0.5 * (1 - k / 6);
+        ctx.translate(-k * 13, 0);
+        drawFigure(ctx, e.art, false, false, pose, k > 2 ? SH().deep : SH().main);
         ctx.restore();
       }
     }
     drawFigure(ctx, e.art, e.shadow, e.hurt > 0.5 && !e.dead, pose);
     ctx.restore();
+    // Sombra recién extraída: niebla en los pies mientras sube y un destello al terminar de salir
+    if (e.still && !e.dead) {
+      const up = e.riseT > 0 ? 1 - Math.min(1, e.riseT / (e.riseDur || 0.5)) : 1;
+      glow(ctx, e.x, fy - 4, 40 * s, SH().deep, 0.5 * (1 - up * 0.6));
+      if (e.riseT <= 0) {
+        if (e.upAt == null) e.upAt = time;
+        const k = Math.max(0, 1 - (time - e.upAt) / 0.8);
+        if (k > 0) glow(ctx, e.x, by - 28 * s, 60 * s, SH().light, 0.55 * k);
+      }
+    }
 
     // cadáver que se puede alzar: unas volutas moradas
     if (e.dead && e.side === 'E' && e.corpseT > 0 && !e.boss && B.skills.indexOf('levantate') >= 0) {
@@ -1427,7 +1462,7 @@ ES.render = (function () {
 
   function drawGround(ctx, B, camX, viewW) {
     const th = B.theme;
-    const top = B.LANE_Y - 4, bottom = B.LANE_Y + VIEW_H * (1 - GROUND_AT) + 20;
+    const top = B.LANE_Y - 4, bottom = B.LANE_Y + viewH(B) * (1 - GROUND_AT) + 20;
     const g = ctx.createLinearGradient(0, top, 0, bottom);
     g.addColorStop(0, th.ground[0]);
     g.addColorStop(1, th.ground[1]);
@@ -1793,12 +1828,14 @@ ES.render = (function () {
   function draw(ctx, B, cw, ch, dt, time) {
     if (!scene || scene.key !== sceneKey(B)) buildScene(B);
     setTone(B.orb);                                        // sombras azul oscuro; moradas con el Orbe
-    const scale = ch / VIEW_H;
+    const VH = viewH(B);
+    const scale = ch / VH;
     const viewW = cw / scale;
 
     // Cámara: sigue al cazador dejando más sitio delante (los enemigos vienen por la derecha)
     let target;
     if (viewW >= B.W) target = (B.W - viewW) / 2;
+    else if (B.camFocus != null) target = U.clamp(B.camFocus - viewW * 0.5, 0, B.W - viewW);   // extracción
     else target = U.clamp(B.hero.x - viewW * 0.38, 0, B.W - viewW);
     if (B.camHold <= 0) B.camX += (target - B.camX) * Math.min(1, dt * 5);
     if (viewW < B.W) B.camX = U.clamp(B.camX, 0, B.W - viewW);
@@ -1831,7 +1868,7 @@ ES.render = (function () {
       ctx.fillRect(mx, my, m.s * scale, m.s * scale);
     }
 
-    const y0 = B.LANE_Y - VIEW_H * GROUND_AT;           // fila del mundo que queda arriba del todo
+    const y0 = B.LANE_Y - VH * GROUND_AT;               // fila del mundo que queda arriba del todo
     ctx.setTransform(scale, 0, 0, scale, -camX * scale + sx * scale, (sy - y0) * scale);
     drawLayer(ctx, scene.far, 0.3, camX, viewW, time);
     drawLayer(ctx, scene.mid, 0.6, camX, viewW, time);
@@ -1844,6 +1881,18 @@ ES.render = (function () {
     // Orden: caídos, luego por profundidad; los voladores, por encima de todo
     const layer = function (e) { return e.dead ? 0 : e.lift > 1 ? 2 : 1; };
     const list = B.ents.slice().sort(function (a, b) { return layer(a) - layer(b) || a.z - b.z; });
+    // 0.2.0: con mucha gente en pantalla, la tropa se dibuja con menos detalle (para que no se trabe)
+    let people = 0;
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i];
+      if (!e.dead && e.x >= camX - 120 && e.x <= camX + viewW + 120 && personArt(e.art)) people++;
+    }
+    // Si el móvil va justo (fotogramas lentos), el detalle ligero entra antes
+    const now = performance.now(), real = (now - lastDraw) / 1000;      // tiempo real entre fotogramas
+    lastDraw = now;
+    if (real > 0 && real < 0.25) frameAvg += (real - frameAvg) * 0.05;
+    crowdMax = frameAvg > 1 / 40 ? 6 : frameAvg < 1 / 52 ? 14 : crowdMax;
+    crowd = people > crowdMax;
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
       if (e.x < camX - 120 || e.x > camX + viewW + 120) continue;
@@ -2003,7 +2052,7 @@ ES.render = (function () {
     ctx.save();
     // Encuadre según la silueta real: los humanos, de pecho para arriba; las bestias, enteras
     const b = artBox(art), bw = b.x1 - b.x0, bh = b.y1 - b.y0;
-    const human = art.body === 'human' || !!art.who;
+    const human = !!personArt(art);
     glow(ctx, W / 2, H * 0.55, H * 0.6, T.glow, 0.5 + Math.sin(t * 2) * 0.08);
     // humo que sube por detrás
     for (let i = 0; i < 4; i++) {
@@ -2016,7 +2065,7 @@ ES.render = (function () {
     let s;
     if (human) {
       // las figuras de people.js tienen proporciones reales: de pecho para arriba; las antiguas, casi enteras
-      s = (H * 0.9) / (bh * (art.who ? 0.6 : 0.85));
+      s = (H * 0.9) / (bh * 0.6);
       ctx.translate(W / 2, H * 0.07 - b.y0 * s);
     } else {
       s = Math.min((H * 0.84) / bh, (W * 0.92) / bw);
@@ -2066,6 +2115,6 @@ ES.render = (function () {
     return b;
   }
 
-  return { VIEW_H: VIEW_H, draw: draw, drawMinimap: drawMinimap, portrait: portrait, unitBust: unitBust, setTone: setTone,
+  return { ZOOM: ZOOM, draw: draw, drawMinimap: drawMinimap, portrait: portrait, unitBust: unitBust, setTone: setTone,
     resetScene: function () { scene = null; } };
 })();

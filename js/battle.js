@@ -86,7 +86,7 @@ ES.battle = (function () {
       // Portal de oleadas infinitas: las oleadas se crean al vuelo (ver endlessWave)
       waves: L.endless ? [] : buildWaves(L), waveIdx: -1, waveT: 0, spawnIdx: 0, waveMult: 0, waveBossMult: 0,
       moveDir: 0, shake: 0, camX: 0, camHold: 0,
-      boss: null, numbers: save.settings.numbers !== false,
+      boss: null, numbers: save.settings.numbers !== false, zoom: save.settings.zoom || 'cerca',
       W: W, BASE_X: BASE_X, GATE_X: GATE_X, LANE_Y: LANE_Y, DEPTH: DEPTH
     };
     B.deck.forEach(function (id) { B.unitCd[id] = 0; });
@@ -388,6 +388,7 @@ ES.battle = (function () {
       if (e.hp <= 0) { kill(e, B.hero); return; }
     }
     if (e.riseT > 0) { e.riseT -= dt; return; }
+    if (e.still) return;                                       // la sombra recién extraída se queda quieta
     if (e.hitTarget) {
       e.hitT -= dt;
       if (e.hitT <= 0) { const t = e.hitTarget; e.hitTarget = null; resolveMelee(e, t); }
@@ -956,7 +957,7 @@ ES.battle = (function () {
     if (B.allyEnt) return 'active';
     if (B.allyCd > 0) return 'cd';
     const H = D.HUNTERS[id];
-    const def = { name: H.name, art: H.art, hp: 1, dmg: B.hs.dmg, atk: 1, range: 10, speed: 130, size: id === 'yoonho' ? 1.25 : 1 };
+    const def = { name: H.name, art: H.art, hp: 1, dmg: B.hs.dmg, atk: 1, range: 10, speed: 130, size: id === 'yoonho' ? 1.25 : 1.08 };   // misma escala que Jinwoo
     const e = makeEnt(def, 'A');
     e.ally = id; e.shadow = false; e.untargetable = true; e.allyT = H.dur; e.atkT = 0.3;
     e.z = U.clamp(h.z + 0.25, 0, 1);
@@ -1333,15 +1334,31 @@ ES.battle = (function () {
     smoke(e.x, footY(e) - 4, 8);
   }
 
-  /** Extrae la sombra del jefe al final (lo llama la app tras pulsar el botón). */
-  function extractFx() {
+  /**
+   * Extrae la sombra del jefe al final (lo llama la app tras pulsar el botón). 0.1.9: el cuerpo se
+   * deshace en humo y la sombra sale del suelo despacio en la propia escena, mirando a Jinwoo;
+   * la cámara se centra en ella. Devuelve cuánto dura la subida (segundos).
+   */
+  function extractFx(unitId) {
     const b = B.boss;
-    if (!b) return;
-    addFx('pillar', b.x, footY(b), 1.6, { color: SH().main, r: 34 * b.size });
+    if (!b) return 0;
+    addFx('pillar', b.x, footY(b), 2.2, { color: SH().main, r: 34 * b.size });
     addFx('ring', b.x, footY(b) - 30, 1.2, { color: SH().light, r: 160 });
     smoke(b.x, footY(b) - 20, 30);
     b.corpseT = 0.01;
     B.shake = 0.5;
+    B.camFocus = b.x;
+    const def = unitId && D.UNITS[unitId];
+    if (!def) return 0;
+    const e = makeEnt(def, 'A');
+    e.shadow = true; e.still = true; e.untargetable = true; e.abil = [];
+    e.x = b.x; e.z = b.z; e.fly = false; e.lift = 0;
+    e.dir = B.hero && B.hero.x > b.x ? 1 : -1;              // mira a Jinwoo
+    e.riseT = 2.0; e.riseDur = 1.8;                          // sale del suelo poco a poco
+    B.ents.push(e);
+    // segundo golpe de humo cuando asoma la cabeza
+    setTimeout(function () { if (B && B.ents.indexOf(e) >= 0) smoke(e.x, footY(e) - 10, 16); }, 700);
+    return e.riseT;
   }
 
   /* ---------- Fin ---------- */

@@ -4,17 +4,17 @@ Juego personal de defensa en carril para el móvil en horizontal: Jinwoo defiend
 la Barrera invocando un ejército de sombras contra lo que sale de las Puertas.
 Mecánicas inspiradas en *Army of Darkness: Defense* y ambientación de *Solo
 Leveling*. **Proyecto personal, no comercial**; todo el arte y el sonido se
-generan por código. El diseño completo está en [DISENO.md](DISENO.md).
+generan por código. El diseño completo está en [DISENO.md](DISENO.md) y el
+inventario de todo lo que hay (y lo que falta de la serie) en
+[CONTENIDO.md](CONTENIDO.md).
 
-Versión actual: **alpha 0.1.8** (apartado «Novedades» en la pantalla de inicio).
-La 0.1.8 trae dos habilidades a distancia que se ganan como en la serie: la
-**Mano del Gobernante** (Puerta 3, lanza la daga y vuelve) y el **Orbe de la
-Avaricia** (piso 10, esfera que estalla). Las sombras son **azul oscuro** hasta
-conseguir el Orbe, y entonces pasan a **morado**. Además: el **Portal de las
-oleadas infinitas** (jefes de todas las Puertas y, cada 10 oleadas, Cerbero,
-Baruka, la Estatua del Dios, Vulcan o Baran), un **aviso de enemigos colados**,
-Igris y Kargalgan con el dibujo nuevo, retratos en Preparación y en la Ventana
-de estado, y una escena al extraer cada sombra.
+Versión actual: **alpha 0.2.0** (apartado «Novedades» en la pantalla de inicio).
+La 0.2.0 trae un **Jinwoo hecho a partir del anime** (retrato nuevo y cuerpo de
+8 cabezas en V, con más pelo), **dagas del revés con remate giratorio**, el
+**Códice** (fichas de todo lo que has visto) y **goblins, orcos, elfos,
+caballeros, demonios, jefes y sombras dibujados con el esqueleto de Jinwoo**.
+La 0.1.9 acercó la cámara (ajustable en Ajustes) y la 0.1.8 trajo la Mano del
+Gobernante, el Orbe de la Avaricia y el portal infinito.
 Lo que trae cada versión se ve dentro del juego, en **Novedades**.
 
 ---
@@ -74,7 +74,7 @@ Queda con su icono, a pantalla completa, en horizontal y funcionando sin conexi�
 
 1. Sube la versión en **tres sitios** que deben coincidir:
    - `VERSION` (y `BUILD_DATE`) en `js/utils.js`;
-   - `CACHE` en `sw.js` (`ejercito-sombras-v0.1.8`, por ejemplo);
+   - `CACHE` en `sw.js` (`ejercito-sombras-v0.2.0`, por ejemplo);
    - `data-build` en `index.html`.
 
    Y añade arriba del todo en `CHANGELOG` (`js/data.js`) lo que trae la
@@ -170,6 +170,18 @@ Usa solo sonidos tuyos o con licencia libre, nunca sacados del anime.
   brusco. Con el bot de pruebas se llega a la oleada 31–52.
 - Aviso de enemigos colados (0.1.8): si la flecha roja del borde izquierdo se
   ve a tiempo y no tapa nada.
+- Cámara (0.1.9): si «Cerca» deja ver venir a los enemigos con tiempo o
+  prefieres «Media»; si algún jefe grande se corta por arriba.
+- Jinwoo nuevo (0.1.9): si en batalla se reconoce (pelo, ojos, postura) y si
+  el retrato de los diálogos se parece lo bastante; qué cambiarías.
+- Extracción (0.1.9): si se ve bien cómo sale la sombra del suelo y si la
+  espera hasta el diálogo es demasiado larga.
+- Jinwoo 0.2.0: si el retrato y la figura en batalla ya se parecen al anime;
+  si el remate giratorio (cada tercer golpe) se lee bien.
+- Monstruos 0.2.0: si se distinguen bien goblins, orcos, elfos y demonios a
+  tamaño de batalla, y sobre todo si hay **tirones con mucho ejército** (si
+  los hay, el juego baja el detalle de la tropa solo; dime el modelo de móvil).
+- Códice (0.2.0): si las pistas de lo que aún no has visto ayudan.
 - Música: si alguna cansa o se oye demasiado; el volumen está en Ajustes.
 - Botones pequeños, toques que no responden, cosas tapadas por el pulgar.
 - Tirones (sobre todo con muchas unidades) y el modelo de móvil.

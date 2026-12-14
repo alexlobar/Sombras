@@ -326,12 +326,12 @@ ES.data = (function () {
     joohee: {
       name: 'Lee Joo-Hee', role: 'Sanadora', cd: 45, dur: 10, gate: 1,
       desc: 'Se queda detrás de Jinwoo y cura cada poco a Jinwoo y a las sombras que tiene cerca, y un poco a la Barrera.',
-      art: { body: 'human', who: 'joohee', skin: '#f3dcc9', cloth: '#e9e4d6', weapon: 'staff', helm: 'longhair', hair: '#3a2a22', accent: '#7dffb0', eye: '#5b4636', bulk: 0.85, height: 0.97 }
+      art: { body: 'human', who: 'joohee', skin: '#f3dcc9', cloth: '#e9e4d6', weapon: 'staff', helm: 'longhair', hair: '#3a2a22', accent: '#7dffb0', eye: '#5b4636', bulk: 0.85, height: 1.04 }
     },
     jinho: {
       name: 'Yoo Jinho', role: 'Escudo de la Barrera', cd: 55, dur: 12, gate: 2,
       desc: 'Se planta delante de la Barrera con su escudo: la Barrera recibe un 70 % menos de daño y los enemigos sueltan el doble de oro mientras está.',
-      art: { body: 'human', who: 'jinho', skin: '#f1d8c2', cloth: '#d9dde6', weapon: 'shield', helm: 'hair', hair: '#2a2118', accent: '#ffca28', eye: '#3b2e25', height: 0.98 }
+      art: { body: 'human', who: 'jinho', skin: '#f1d8c2', cloth: '#d9dde6', weapon: 'shield', helm: 'hair', hair: '#2a2118', accent: '#ffca28', eye: '#3b2e25', height: 1.1 }
     },
     yoonho: {
       name: 'Baek Yoonho', role: 'Bestia blanca', cd: 50, dur: 10, gate: 5,
@@ -341,12 +341,12 @@ ES.data = (function () {
     jongin: {
       name: 'Choi Jong-In', role: 'Lluvia de fuego', cd: 60, dur: 10, gate: 7,
       desc: 'Se queda atrás y hace caer bolas de fuego sobre los grupos de enemigos. Alcanza a los voladores.',
-      art: { body: 'human', who: 'jongin', skin: '#f0d6c0', cloth: '#7f1d1d', weapon: 'staff', helm: 'hair', hair: '#1b1b1b', accent: '#ff6d00', eye: '#3b2e25', height: 1.04 }
+      art: { body: 'human', who: 'jongin', skin: '#f0d6c0', cloth: '#7f1d1d', weapon: 'staff', helm: 'hair', hair: '#1b1b1b', accent: '#ff6d00', eye: '#3b2e25', height: 1.13 }
     },
     haein: {
       name: 'Cha Hae-In', role: 'Espadachina', cd: 60, dur: 10, gate: 9,
       desc: 'Corre al frente y barre la línea con tajos de espada muy rápidos.',
-      art: { body: 'human', who: 'haein', skin: '#f6e0cf', cloth: '#cfd8e3', weapon: 'sword', helm: 'longhair', hair: '#e6cf8a', accent: '#ffe082', eye: '#6d4c41', bulk: 0.9, height: 1.0 }
+      art: { body: 'human', who: 'haein', skin: '#f6e0cf', cloth: '#cfd8e3', weapon: 'sword', helm: 'longhair', hair: '#e6cf8a', accent: '#ffe082', eye: '#6d4c41', bulk: 0.9, height: 1.09 }
     }
   };
   const HUNTER_ORDER = ['joohee', 'jinho', 'yoonho', 'jongin', 'haein'];
@@ -814,6 +814,29 @@ ES.data = (function () {
      La más nueva arriba. Al subir de versión, añade aquí su entrada: la primera
      debe coincidir con VERSION de utils.js (si no, la consola avisa). */
   const CHANGELOG = [
+    {
+      v: '0.2.0', date: '2026-12-14', title: 'Jinwoo como en el anime, Códice y monstruos nuevos',
+      items: [
+        'Retrato nuevo de Jinwoo en los diálogos, hecho a partir del anime: pelo negro abundante con mechones gruesos en punta sobre la frente y entre los ojos, ojos rasgados que brillan en la sombra del flequillo, cara larga con la mandíbula en V y cuello largo y ancho con los tendones marcados.',
+        'Jinwoo en batalla: piernas más largas y cabeza más pequeña (unas 8 cabezas), pecho ancho en V con hombros marcados, más volumen de pelo con el flequillo sobre el ojo y el abrigo abierto hasta la rodilla con la camiseta clara debajo.',
+        'Ataques de Jinwoo: lleva las dagas del revés, como en el anime. Cada tercer golpe es un remate: gira sobre sí mismo con un anillo de luz y acaba con un barrido largo (con dos dagas, un tajo en cruz). Al embestir deja una estela de sombra más larga.',
+        'Códice: nuevo botón en la pantalla de inicio con las fichas de sombras, enemigos, jefes y cazadores que has visto: su dibujo, sus cifras, sus habilidades y dónde salen. Lo que aún no has visto aparece como una silueta con una pista.',
+        'Goblins, orcos, elfos, caballeros, demonios, el rey hormiga, Vulcan, Baran y los soldados de tu ejército de sombras se dibujan ahora con el mismo esqueleto que Jinwoo e Igris: goblins cabezones de orejas enormes, orcos con colmillos, elfos de pelo plateado, demonios con cuernos, y lanzas, arcos, hachas y mazas que se mueven de verdad.',
+        'Cazadores: retratos con más acabado (mechones con volumen, brillo del pelo, sombra del flequillo en la frente, luz de contorno y cuello con sombra).',
+        'Con mucha gente en pantalla, la tropa se dibuja con algo menos de detalle para que la batalla no se trabe (Jinwoo, los jefes y los cazadores siempre con todo).'
+      ]
+    },
+    {
+      v: '0.1.9', date: '2026-12-14', title: 'Cámara más cerca y un Jinwoo más fiel al anime',
+      items: [
+        'Cámara más cerca en las batallas: los personajes se ven más grandes y claros. Se puede cambiar en Ajustes → Cámara en batalla (Cerca, Media o Lejos, que es la de antes).',
+        'Jinwoo redibujado: flequillo negro desordenado que tapa la frente y cae hasta las cejas (con un mechón entre los ojos), cara más fina con la barbilla en punta y ojos rasgados en los que se ve el iris brillar, azul o morado.',
+        'Postura nueva de Jinwoo: erguido y tranquilo, con la daga baja apuntando al frente (con dos dagas, la de atrás del revés). Al correr ya no va tan agachado y la estela de los ojos solo sale al moverse o atacar.',
+        'Los cazadores aliados miden lo mismo que Jinwoo: Cha Hae-In y Lee Joo-Hee ya no son mucho más pequeñas.',
+        'Extracción: al pulsar «¡Levántate!» se cierra el aviso y la sombra sale del suelo en la propia escena, mirando a Jinwoo; después llega su diálogo.',
+        'Retratos de los diálogos: arreglado el flequillo de todos los personajes (se veía la frente a rayas entre los mechones).'
+      ]
+    },
     {
       v: '0.1.8', date: '2026-12-13', title: 'Mano del Gobernante, Orbe de la Avaricia y portal infinito',
       items: [

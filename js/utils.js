@@ -8,8 +8,8 @@ ES.utils = (function () {
 
   // Fuente de verdad de la versión. Tiene que coincidir con CACHE en sw.js
   // y con data-build en index.html (si no, el móvil puede mezclar archivos).
-  const VERSION = '0.1.8';
-  const BUILD_DATE = '2026-12-13';
+  const VERSION = '0.2.0';
+  const BUILD_DATE = '2026-12-14';
 
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function lerp(a, b, t) { return a + (b - a) * t; }
@@ -143,7 +143,8 @@ ES.utils = (function () {
     music: ['M9 18V5.5l11-2V16', 'M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0z', 'M20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z'],
     armor: ['M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z', 'M12 7v10'],
     ring: ['M12 21a6 6 0 1 0 0-12 6 6 0 0 0 0 12z', 'M9.5 9.5L12 4l2.5 5.5'],
-    amulet: ['M6 3c0 5 2.7 8 6 8s6-3 6-8', 'M12 11v2', 'M12 21l-3-4 3-4 3 4z']
+    amulet: ['M6 3c0 5 2.7 8 6 8s6-3 6-8', 'M12 11v2', 'M12 21l-3-4 3-4 3 4z'],
+    book: ['M12 6.5C9.5 4.6 6 4.2 2.5 5v14c3.5-.8 7-.4 9.5 1.5 2.5-1.9 6-2.3 9.5-1.5V5c-3.5-.8-7-.4-9.5 1.5z', 'M12 6.5v14']
   };
 
   function $(id) { return document.getElementById(id); }

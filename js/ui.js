@@ -13,6 +13,7 @@ ES.ui = (function () {
     'scr-title', 'scr-map', 'scr-prep', 'scr-hero', 'scr-army', 'scr-settings', 'scr-news', 'scr-battle',
     'gateList', 'prepBody', 'prepGo', 'heroBody', 'armyBody', 'settingsBody', 'titleVersion', 'pointsBadge', 'installBtn',
     'newsBody', 'newsBadge', 'scr-daily', 'dailyBody', 'dailyBtn', 'dailyBadge', 'scr-shop', 'shopBody', 'itemBar', 'btnAuto',
+    'scr-codex', 'codexBody', 'codexTabs', 'codexCount', 'codexBtn',
     'cv', 'minimap', 'hudHp', 'hudLevel', 'hudBase', 'hudWave', 'hudBoss', 'hudBossName', 'hudBossHp',
     'hudGold', 'hudMana', 'hudPop', 'unitBar', 'skillBar', 'edgeL', 'edgeR', 'btnPause', 'btnSpeed',
     'banner', 'modal', 'modalBox', 'sysmsgs', 'toast'
@@ -27,6 +28,8 @@ ES.ui = (function () {
       if (n) $[id] = n;
       else { missing.push(id); $[id] = document.createElement('div'); }
     });
+    // Códice: el icono de libro va delante del texto del botón (el botón está en el HTML)
+    if (!$.codexBtn.querySelector('svg')) $.codexBtn.insertBefore(U.icon('book', 16), $.codexBtn.firstChild);
   }
 
   let current = 'title';
@@ -795,6 +798,449 @@ ES.ui = (function () {
     });
   }
 
+  /* ============================================================
+     Códice: fichas de sombras, enemigos, jefes y cazadores.
+     Lo descubierto sale de la partida (bajas por tipo en `hunt`,
+     sombras en `units`, cazadores desbloqueados) y dónde sale cada
+     uno se calcula con las Puertas, los pisos del castillo, el
+     portal infinito y la Zona de penalización de data.js.
+     No guarda nada.
+     ============================================================ */
+
+  const CODEX_TABS = [
+    { id: 'units', label: 'Sombras', kind: 'Sombra',
+      note: 'Registro del Sistema: los soldados de tu ejército. Las sombras comunes se ganan al despejar Puertas o al abatir muchos enemigos de un tipo; las que tienen nombre se extraen de los jefes.' },
+    { id: 'foes', label: 'Enemigos', kind: 'Enemigo',
+      note: 'Registro del Sistema: cada tipo de enemigo queda anotado en cuanto abates al primero. Las cifras son las de base: cada Puerta las multiplica según su dificultad.' },
+    { id: 'bosses', label: 'Jefes', kind: 'Jefe',
+      note: 'Registro del Sistema: los jefes de las Puertas, del castillo y del portal infinito. Se anotan al vencerlos por primera vez.' },
+    { id: 'hunters', label: 'Cazadores', kind: 'Cazador aliado',
+      note: 'Registro del Sistema: los cazadores que acuden a tu llamada de ayuda. Se unen al despejar ciertas Puertas y se eligen en la preparación de cada batalla.' }
+  ];
+  const RANKS = ['E', 'D', 'C', 'B', 'A', 'S'];
+  const RK_ENDLESS = '#5ad1ff', RK_PENALTY = '#ff9100';
+  const CODEX_FLOORS = 60;                 // pisos del castillo que se repasan para saber quién sale en cada uno
+  const PROJ = { arrow: 'Dispara flechas', fireball: 'Lanza bolas de fuego', icebolt: 'Lanza flechas de hielo', acid: 'Escupe ácido' };
+  let codexTab = 'units';
+  let codexFx = null;                      // sonido al tocar (lo pone app.js)
+  let codexIdx = null;
+
+  /** Dónde sale cada enemigo y cada jefe. Se calcula una vez: los datos no cambian durante la partida. */
+  function codexIndex() {
+    if (codexIdx) return codexIdx;
+    const ix = {};
+    const get = function (id) {
+      return ix[id] || (ix[id] = { gates: [], floors: [], bossFloors: [], endless: false, endlessBoss: [], penalty: false, by: [], order: 1e6 });
+    };
+    const firstAt = function (r, k) { if (k < r.order) r.order = k; };
+    D.LEVELS.forEach(function (L, i) {
+      (L.pool || []).forEach(function (p) {
+        const r = get(p[0]);
+        if (!r.gates.some(function (g) { return g.L === L; })) r.gates.push({ L: L, boss: false });
+        firstAt(r, i);
+      });
+      if (L.boss) { const r = get(L.boss); r.gates.push({ L: L, boss: true }); firstAt(r, i); }
+    });
+    // Pisos del castillo: en el orden, justo después de la Puerta del castillo
+    let castleAt = D.LEVELS.findIndex(function (L) { return L.id === D.CASTLE_GATE; });
+    if (castleAt < 0) castleAt = D.LEVELS.length;
+    for (let n = 1; n <= CODEX_FLOORS; n++) {
+      const F = D.castleFloor(n), k = castleAt + 0.5 + n / 1000;
+      (F.pool || []).forEach(function (p) { const r = get(p[0]); if (r.floors.indexOf(n) < 0) r.floors.push(n); firstAt(r, k); });
+      if (F.boss) { const r = get(F.boss); r.bossFloors.push(n); firstAt(r, k); }
+    }
+    // Portal infinito: la tanda k (0, 1, 2…) trae a su jefe en la oleada 10·⌊k/3⌋ + 3·(k mod 3) + 3;
+    // el gran jefe i, en la oleada 10·(i+1) y luego cada 10 × (número de grandes jefes)
+    const E = D.ENDLESS;
+    if (E) {
+      E.order.forEach(function (gid, k) {
+        const L = D.level(gid);
+        if (!L) return;
+        (L.pool || []).forEach(function (p) { const r = get(p[0]); r.endless = true; firstAt(r, D.LEVELS.length + 2); });
+        if (L.boss) get(L.boss).endlessBoss.push({ wave: Math.floor(k / 3) * 10 + (k % 3) * 3 + 3 });
+      });
+      E.finale.forEach(function (f, i) {
+        (f.pool || []).forEach(function (p) { const r = get(p[0]); r.endless = true; firstAt(r, D.LEVELS.length + 2); });
+        const r = get(f.boss);
+        r.endlessBoss.push({ wave: (i + 1) * 10, every: E.finale.length * 10 });
+        firstAt(r, D.LEVELS.length + 2);
+      });
+    }
+    // Zona de penalización: los mismos enemigos sea cual sea tu progreso
+    const P = D.penaltyZone(0);
+    (P.pool || []).map(function (p) { return p[0]; }).concat(P.elite ? [P.elite] : []).forEach(function (id) {
+      const r = get(id);
+      r.penalty = true;
+      firstAt(r, D.LEVELS.length + 1);
+    });
+    // Refuerzos que llaman los jefes
+    Object.keys(D.ENEMIES).forEach(function (bid) {
+      (D.ENEMIES[bid].abilities || []).forEach(function (a) {
+        if (a.type === 'summon' && a.unit) { const r = get(a.unit); if (r.by.indexOf(bid) < 0) r.by.push(bid); }
+      });
+    });
+    codexIdx = ix;
+    return ix;
+  }
+
+  function rkColor(rk) { return D.RANK_COLOR[rk] || (rk === '∞' ? RK_ENDLESS : rk === '!' ? RK_PENALTY : '#7fdcff'); }
+  function firstFloor(r) { return Math.min(r.floors[0] || Infinity, r.bossFloors[0] || Infinity); }
+
+  /** Rango más bajo donde sale ('∞' solo en el portal infinito, '!' en la Zona de penalización). */
+  function codexRank(id) {
+    const r = codexIndex()[id];
+    if (!r) return '';
+    let best = '';
+    r.gates.forEach(function (g) { if (!best || RANKS.indexOf(g.L.rank) < RANKS.indexOf(best)) best = g.L.rank; });
+    if (best) return best;
+    const fl = firstFloor(r);
+    if (fl < Infinity) return D.castleFloor(fl).rank;
+    if (r.penalty) return '!';
+    if (r.endless || r.endlessBoss.length) return '∞';
+    return '';
+  }
+
+  /** Pista vaga para lo que aún no has visto. */
+  function codexHint(id, boss) {
+    const r = codexIndex()[id];
+    if (r && r.gates.length) return (boss ? 'Espera al final de una Puerta de rango ' : 'Aparece en una Puerta de rango ') + codexRank(id);
+    const fl = r ? firstFloor(r) : Infinity;
+    if (fl < Infinity) {
+      if (boss) return fl === 1 ? 'Guarda la entrada de un castillo' : 'Espera en lo alto de un castillo';
+      return fl > 1 ? 'Ronda los pisos altos de un castillo' : 'Ronda los pisos de un castillo';
+    }
+    if (r && r.penalty) return 'Aparece cuando el Sistema te castiga';
+    if (r && (r.endless || r.endlessBoss.length)) return 'Aparece en el portal infinito';
+    return 'El Sistema todavía no tiene datos';
+  }
+
+  function joinY(list) { return list.length < 2 ? list.join('') : list.slice(0, -1).join(', ') + ' y ' + list[list.length - 1]; }
+  /** Los pisos no se acaban: si un jefe se repite, se enseñan los tres primeros y «…». */
+  function floorList(ns) { return ns.length >= 3 ? ns.slice(0, 3).join(', ') + '…' : joinY(ns.map(String)); }
+
+  /** Líneas de «Dónde sale»: [{ rk, text }]. */
+  function codexWhere(id) {
+    const r = codexIndex()[id], out = [];
+    if (!r) return out;
+    r.gates.forEach(function (g) {
+      const L = g.L, extra = [];
+      if (g.boss && L.extract && D.UNITS[L.extract]) extra.push('su sombra: ' + D.UNITS[L.extract].name);
+      if (g.boss && L.unlock && L.unlock.weapon && D.WEAPONS[L.unlock.weapon]) extra.push('suelta: ' + D.WEAPONS[L.unlock.weapon].name);
+      out.push({ rk: L.rank, text: (g.boss ? 'Jefe de la ' : '') + D.gateLabel(L) + ' · ' + L.name + (extra.length ? ' (' + extra.join('; ') + ')' : '') });
+    });
+    if (r.floors.length) {
+      const min = r.floors[0], all = r.floors.length === CODEX_FLOORS - min + 1;
+      out.push({ rk: D.castleFloor(min).rank, text: all && min === 1 ? 'Todos los pisos del castillo'
+        : 'Pisos del castillo · ' + (all ? 'desde el piso ' + min : floorList(r.floors)) });
+    }
+    if (r.bossFloors.length) {
+      const prizes = [];
+      r.bossFloors.forEach(function (n) {
+        const u = D.castleFloor(n).unlock;
+        if (!u) return;
+        [].concat(u.skill || []).forEach(function (k) { if (D.SKILLS[k]) prizes.push('piso ' + n + ': ' + D.SKILLS[k].name); });
+        if (u.weapon && D.WEAPONS[u.weapon]) prizes.push('piso ' + n + ': ' + D.WEAPONS[u.weapon].name);
+      });
+      out.push({ rk: D.castleFloor(r.bossFloors[0]).rank, text: 'Pisos del castillo · jefe ' + (r.bossFloors.length > 1 ? 'de los pisos ' : 'del piso ') +
+        floorList(r.bossFloors) + (prizes.length ? ' (' + prizes.join('; ') + ')' : '') });
+    }
+    if (r.endless) out.push({ rk: '∞', text: 'Portal infinito' });
+    r.endlessBoss.forEach(function (b) {
+      out.push({ rk: '∞', text: b.every ? 'Portal infinito · gran jefe de la oleada ' + b.wave + ' (y cada ' + b.every + ' oleadas)'
+        : 'Portal infinito · jefe de la oleada ' + b.wave + ' (y vuelve más adelante)' });
+    });
+    if (r.penalty) out.push({ rk: '!', text: 'Zona de penalización (si un día no completas la Misión diaria)' });
+    return out;
+  }
+
+  /** «Sale como refuerzo de: …» (solo nombra a los jefes que ya has visto). */
+  function codexSummonNote(id) {
+    const r = codexIndex()[id];
+    if (!r || !r.by.length) return '';
+    const hunt = S.get().hunt || {};
+    const names = r.by.filter(function (b) { return (hunt[b] || 0) > 0; }).map(function (b) { return '«' + D.ENEMIES[b].name + '»'; });
+    const unknown = r.by.length - names.length;
+    if (unknown) names.push(unknown === 1 ? 'un jefe que aún no has visto' : unknown + ' jefes que aún no has visto');
+    return 'Sale como refuerzo de: ' + joinY(names) + '.';
+  }
+
+  function foeKind(e) {
+    return [e.ranged ? 'A distancia' : 'Cuerpo a cuerpo'].concat(e.beast ? ['Bestia'] : [], e.fly ? ['Vuela'] : []).join(' · ');
+  }
+  /** Rasgos de un enemigo o jefe (cuerpo a cuerpo / distancia, bestia y vuela ya van en su papel). */
+  function foeTraits(e) {
+    const t = [];
+    if (e.ranged && PROJ[e.proj]) t.push(PROJ[e.proj]);
+    if (e.aoe) t.push('Daño en área');
+    if (e.beast) {
+      const vs = D.UNIT_ORDER.filter(function (id) { return D.UNITS[id].vsBeast > 1; })[0];
+      if (vs) t.push('Débil ante el ' + D.UNITS[vs].name + ' (+' + Math.round((D.UNITS[vs].vsBeast - 1) * 100) + ' %)');
+    }
+    if (e.hunter) t.push('Caza a los que atacan a distancia');
+    if (e.anchor) t.push('No se mueve');
+    if (e.armor) t.push('Armadura ' + Math.round(e.armor * 100) + ' %');
+    if (e.venom) t.push('Veneno que ralentiza');
+    if (e.lifesteal) t.push('Roba vida');
+    if (e.speed >= 70) t.push('Muy rápido');
+    else if (e.speed > 0 && e.speed <= 24) t.push('Lento');
+    return t;
+  }
+  function unitTraits(u) {
+    const t = [];
+    if (u.unique) t.push('Única: una a la vez en el campo');
+    if (u.ranged) t.push('A distancia');
+    if (u.fly) t.push('Vuela');
+    if (u.aoe) t.push('Daño en área');
+    if (u.hunter) t.push('Caza a los que atacan a distancia');
+    if (u.armor) t.push('Armadura ' + Math.round(u.armor * 100) + ' %');
+    if (u.lifesteal) t.push('Roba vida ' + Math.round(u.lifesteal * 100) + ' %');
+    if (u.vsBeast) t.push('+' + Math.round((u.vsBeast - 1) * 100) + ' % contra bestias');
+    if (u.knock) t.push('Empuja');
+    return t;
+  }
+  function abilityText(a) {
+    if (a.type === 'summon') return 'Refuerzos: ' + a.count + ' × ' + (D.ENEMIES[a.unit] ? D.ENEMIES[a.unit].name : a.unit) + ' cada ' + a.every + ' s';
+    if (a.type === 'slam') return 'Golpe en área cada ' + a.every + ' s';
+    if (a.type === 'strike') return 'Marca ' + a.count + ' círculos en el suelo cada ' + a.every + ' s' + (a.hero ? ' y apunta a Jinwoo' : '') + ': apártate';
+    if (a.type === 'frenzy') return 'Se enfurece por debajo del ' + Math.round(a.below * 100) + ' % de vida';
+    return '';
+  }
+
+  /** Fichas de una pestaña, en el orden en que se encuentran al jugar. */
+  function codexEntries(tab) {
+    const s = S.get(), hunt = s.hunt || {};
+    if (tab === 'units') return D.UNIT_ORDER.map(function (id) { return { tab: tab, id: id, def: D.UNITS[id], seen: s.units[id] > 0 }; });
+    if (tab === 'hunters') return D.HUNTER_ORDER.map(function (id) { return { tab: tab, id: id, def: D.HUNTERS[id], seen: !!S.hunterOpen(id) }; });
+    const ix = codexIndex(), boss = tab === 'bosses';
+    return Object.keys(D.ENEMIES).filter(function (id) { return !!D.ENEMIES[id].boss === boss; })
+      .map(function (id, i) { return { tab: tab, id: id, def: D.ENEMIES[id], seen: (hunt[id] || 0) > 0, k: ix[id] ? ix[id].order : 1e6, i: i }; })
+      .sort(function (a, b) { return a.k - b.k || a.i - b.i; });
+  }
+
+  /** Descubiertos en total y por pestaña: { seen, total, units: { seen, total }, … }. */
+  function codexStats() {
+    const out = { seen: 0, total: 0 };
+    CODEX_TABS.forEach(function (t) {
+      const list = codexEntries(t.id);
+      const n = list.filter(function (e) { return e.seen; }).length;
+      out[t.id] = { seen: n, total: list.length };
+      out.seen += n;
+      out.total += list.length;
+    });
+    return out;
+  }
+
+  /** Dibujo de cuerpo entero. hidden: silueta oscura (lo que aún no has descubierto). */
+  function codexPic(art, shadow, size, hidden) {
+    const c = el('canvas', { class: 'pic codex__pic' + (hidden ? ' is-hidden' : ''), width: size, height: size, style: 'width:' + size + 'px;height:' + size + 'px' });
+    c.setAttribute('aria-hidden', 'true');
+    requestAnimationFrame(function () {
+      const orb = !!S.get().skills.orbe;
+      try { ES.render.portrait(c, art, shadow && !hidden, { orb: orb }); }
+      catch (e) { ES.render.portrait(c, art, true, { orb: orb }); }
+      if (hidden) silhouette(c);
+    });
+    return c;
+  }
+  /** Tiñe lo dibujado de un solo color oscuro (se conserva la forma). */
+  function silhouette(c) {
+    const ctx = c.getContext('2d');
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.fillStyle = '#131c31';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.restore();
+  }
+  /** Busto de una sombra (el de las escenas de extracción), quieto. */
+  function unitBustCanvas(art, w, h) {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const c = el('canvas', { class: 'bust', width: Math.round(w * dpr), height: Math.round(h * dpr), style: 'width:' + w + 'px;height:' + h + 'px' });
+    c.setAttribute('aria-hidden', 'true');
+    requestAnimationFrame(function () {
+      ES.render.unitBust(c.getContext('2d'), art, c.width, c.height, 1.2, !!S.get().skills.orbe);
+    });
+    return c;
+  }
+
+  /** Texto pequeño de la ficha en la rejilla. */
+  function codexMeta(e) {
+    const d = e.def;
+    if (e.tab === 'units') return e.seen ? d.role + ' · ' + d.cost + ' maná' : D.unitSource(e.id, S.get().hunt);
+    if (e.tab === 'hunters') return e.seen ? d.role : D.hunterSource(e.id);
+    if (!e.seen) return codexHint(e.id, e.tab === 'bosses');
+    if (e.tab === 'foes') return foeKind(d);
+    const r = codexIndex()[e.id];
+    if (r && r.gates.length) return r.gates[0].L.special ? r.gates[0].L.name : D.gateLabel(r.gates[0].L);
+    if (r && r.bossFloors.length) return 'Pisos del castillo';
+    if (r && r.endlessBoss.length) return 'Portal infinito';
+    return '';
+  }
+
+  function codexCard(e, list, i) {
+    const d = e.def, foe = e.tab === 'foes' || e.tab === 'bosses';
+    const rk = foe ? codexRank(e.id) : '';
+    return el('button', {
+      class: 'codexcard codexcard--' + e.tab + (e.seen ? '' : ' is-hidden') + (d.unique ? ' is-unique' : ''), type: 'button',
+      onclick: function () { if (codexFx) codexFx(); codexDetail(list, i); }
+    }, [
+      rk ? el('span', { class: 'codexcard__rk', style: '--rk:' + rkColor(rk), text: rk, title: 'Rango' }) : null,
+      codexPic(d.art, e.tab === 'units', 60, !e.seen),
+      el('span', { class: 'codexcard__name', text: e.seen ? d.name : '???' }),
+      el('span', { class: 'codexcard__meta', text: codexMeta(e) })
+    ]);
+  }
+
+  function codexList(rows, cls) {
+    return el('ul', { class: 'codexd__list' + (cls ? ' ' + cls : '') }, rows.map(function (w) {
+      return el('li', {}, [
+        w.rk ? el('span', { class: 'codexd__rk', style: '--rk:' + rkColor(w.rk), text: w.rk }) : null,
+        el('span', { text: w.text })
+      ]);
+    }));
+  }
+
+  /** Detalle de una ficha (ventana del Sistema) con el dibujo grande; ‹ › pasan a la anterior y la siguiente. */
+  function codexDetail(list, i) {
+    const e = list[i];
+    if (!e) return;
+    const d = e.def, s = S.get(), hunt = s.hunt || {};
+    const boss = e.tab === 'bosses', foe = e.tab === 'foes' || boss;
+    const T = CODEX_TABS.filter(function (t) { return t.id === e.tab; })[0];
+    const step = function (k) {
+      return function () { if (codexFx) codexFx(); codexDetail(list, (i + k + list.length) % list.length); };
+    };
+
+    // Dibujo: busto grande (sombras y cazadores) con el cuerpo entero al lado, o el cuerpo entero en grande
+    const pics = el('div', { class: 'codexd__pics' });
+    if (e.seen && e.tab === 'units') {
+      pics.appendChild(unitBustCanvas(d.art, 140, 168));
+      const mini = codexPic(d.art, true, 64);
+      mini.classList.add('codexd__mini');
+      pics.appendChild(mini);
+    } else if (e.seen && e.tab === 'hunters') {
+      pics.appendChild(bustCanvas(e.id, 136, null, 'sonrisa'));
+      const mini = codexPic(d.art, false, 64);
+      mini.classList.add('codexd__mini');
+      pics.appendChild(mini);
+    } else {
+      pics.appendChild(codexPic(d.art, e.tab === 'units', 150, !e.seen));
+    }
+
+    const info = el('div', { class: 'codexd__info' });
+    const add = function (n) { if (n) info.appendChild(n); };
+    add(el('p', { class: 'codexd__kind', text: e.tab === 'units' && d.unique ? 'Sombra única' : T.kind }));
+    add(el('h3', { class: 'codexd__name', text: e.seen ? d.name : '???' }));
+    if (e.tab === 'units' || e.tab === 'hunters') add(el('p', { class: 'codexd__role', text: d.role }));
+    else if (e.seen) add(el('p', { class: 'codexd__role', text: foeKind(d) }));
+
+    if (e.seen) {
+      if (d.desc) add(el('p', { class: 'win__text codexd__desc', text: d.desc }));
+      let rows = [], tags = [];
+      if (e.tab === 'units') {
+        const lvl = s.units[e.id], m = D.unitMult(lvl);
+        rows = [kv('VIDA', String(Math.round(d.hp * m))), kv('DAÑO', String(Math.round(d.dmg * m))), kv('MANÁ', String(d.cost)),
+          kv('RECARGA', d.cd + ' s'), kv('NIVEL', lvl + '/10')];
+        tags = unitTraits(d);
+      } else if (e.tab === 'hunters') {
+        rows = [kv('DURACIÓN', d.dur + ' s'), kv('RECARGA', d.cd + ' s')];
+      } else {
+        rows = [kv('VIDA', U.fmt(d.hp)), kv('DAÑO', String(d.dmg)), kv('ORO', String(d.gold)), kv('EXPERIENCIA', String(d.xp)),
+          kv('ABATIDOS', U.fmt(hunt[e.id] || 0))];
+        tags = foeTraits(d);
+      }
+      add(el('div', { class: 'codexd__stats' }, rows));
+      if (tags.length) add(el('ul', { class: 'codexd__tags' }, tags.map(function (t) { return el('li', { text: t }); })));
+      if (e.tab === 'hunters') add(el('p', { class: 'codexd__note', text: 'Su fuerza depende de la de Jinwoo. Se elige en la preparación de cada Puerta.' }));
+      if (boss && d.abilities && d.abilities.length) {
+        add(el('h4', { class: 'sec', text: 'Habilidades' }));
+        add(el('ul', { class: 'codexd__list codexd__ab' }, d.abilities.map(function (a) {
+          return el('li', {}, [el('b', { text: '«' + a.label + '»' }), ' ', el('span', { text: abilityText(a) })]);
+        })));
+      }
+    }
+
+    // Dónde sale / cómo se consigue / pista
+    if (foe) {
+      if (e.seen) {
+        add(el('h4', { class: 'sec', text: 'Dónde sale' }));
+        add(codexList(codexWhere(e.id)));
+        const by = codexSummonNote(e.id);
+        if (by) add(el('p', { class: 'codexd__note', text: by }));
+        // Si de este enemigo sale una sombra común, cuánto falta
+        D.UNIT_ORDER.forEach(function (uid) {
+          const hu = D.UNITS[uid].hunt;
+          if (!hu || hu.foe !== e.id) return;
+          add(el('p', { class: 'codexd__note', text: s.units[uid] > 0
+            ? 'Su sombra ya es tuya: «' + D.UNITS[uid].name + '».'
+            : 'Abate ' + hu.n + ' para extraer su sombra, «' + D.UNITS[uid].name + '» (' + Math.min(hu.n, hunt[e.id] || 0) + '/' + hu.n + ').' }));
+        });
+      } else {
+        add(el('p', { class: 'win__text codexd__hint', text: 'El Sistema todavía no tiene datos: abate al primero para registrarlo.' }));
+        add(el('h4', { class: 'sec', text: 'Pista' }));
+        const rk = codexRank(e.id);
+        add(codexList([{ rk: rk, text: codexHint(e.id, boss) }]));
+      }
+    } else if (e.tab === 'units') {
+      add(el('h4', { class: 'sec', text: 'Cómo se consigue' }));
+      const src = D.unitSource(e.id, hunt);
+      let L = D.LEVELS.find(function (l) { return l.extract === e.id || (l.unlock && l.unlock.unit === e.id); });
+      if (!L && d.hunt) { const r = codexIndex()[d.hunt.foe]; L = r && r.gates.length ? r.gates[0].L : null; }
+      add(codexList([{ rk: L ? L.rank : '', text: src + (e.seen && e.id !== 'soldado' ? ' · conseguida' : '') }]));
+    } else {
+      add(el('h4', { class: 'sec', text: 'Cómo se consigue' }));
+      const L = D.level(d.gate);
+      add(codexList([{ rk: L ? L.rank : '', text: L ? 'Se une al despejar la ' + D.gateLabel(L) + ' · ' + L.name + (e.seen ? ' · conseguido' : '') : D.hunterSource(e.id) }]));
+    }
+
+    const nav = el('div', { class: 'codexd__nav' }, [
+      el('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Ficha anterior', onclick: step(-1) }, U.icon('back', 20)),
+      el('span', { class: 'codexd__pos', text: T.label + ' · ' + (i + 1) + ' / ' + list.length }),
+      el('button', { class: 'iconbtn codexd__next', type: 'button', 'aria-label': 'Ficha siguiente', onclick: step(1) }, U.icon('back', 20)),
+      el('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Cerrar', onclick: function () { closeModal(); } }, U.icon('close', 20))
+    ]);
+    modal([nav, el('div', { class: 'codexd' + (e.seen ? '' : ' is-hidden') }, [pics, info])], { cls: 'modal--codex' });
+    $.modalBox.scrollTop = 0;
+  }
+
+  /**
+   * Pantalla del Códice. tab: 'units' | 'foes' | 'bosses' | 'hunters' (si no se da, la última que miraste).
+   * fx: función que suena al tocar (la pone app.js).
+   */
+  function renderCodex(tab, fx) {
+    if (tab && CODEX_TABS.some(function (t) { return t.id === tab; })) codexTab = tab;
+    if (fx) codexFx = fx;
+    const st = codexStats();
+    $.codexCount.textContent = '';
+    $.codexCount.appendChild(el('span', { class: 'codex-count__k', text: 'Descubiertos: ' }));
+    $.codexCount.appendChild(el('b', { text: st.seen + ' / ' + st.total }));
+    $.codexTabs.textContent = '';
+    CODEX_TABS.forEach(function (t) {
+      const on = t.id === codexTab;
+      $.codexTabs.appendChild(el('button', {
+        class: 'codex-tab' + (on ? ' is-on' : ''), type: 'button', role: 'tab', 'aria-selected': on ? 'true' : 'false',
+        onclick: function () { if (codexTab === t.id) return; if (codexFx) codexFx(); renderCodex(t.id); }
+      }, [el('span', { text: t.label }), el('small', { text: st[t.id].seen + '/' + st[t.id].total })]));
+    });
+    const T = CODEX_TABS.filter(function (t) { return t.id === codexTab; })[0];
+    const list = codexEntries(codexTab);
+    const body = $.codexBody;
+    body.textContent = '';
+    body.appendChild(el('p', { class: 'sec-note codex__note', text: T.note }));
+    body.appendChild(el('div', { class: 'codex__grid', role: 'tabpanel', 'aria-label': T.label },
+      list.map(function (e, i) { return codexCard(e, list, i); })));
+    if (body.parentNode) body.parentNode.scrollTop = 0;
+  }
+
+  /** Abre la ficha de una entrada (para pruebas): codexOpen('bosses', 'cerbero'). */
+  function codexOpen(tab, id) {
+    const list = codexEntries(tab);
+    const i = list.findIndex(function (e) { return e.id === id; });
+    if (i >= 0) codexDetail(list, i);
+    return i >= 0;
+  }
+
   /** Ajustes. `A` son las acciones que pone app.js. */
   function renderSettings(A) {
     const s = S.get(), se = s.settings;
@@ -810,8 +1256,16 @@ ES.ui = (function () {
       type: 'range', min: '0', max: '100', step: '5', value: String(Math.round(se.musicVol * 100)), 'aria-label': 'Volumen de la música',
       oninput: function (ev) { A.setSetting('musicVol', Number(ev.target.value) / 100); }
     });
+    const zoom = el('select', {
+      'aria-label': 'Cámara en batalla',
+      onchange: function (ev) { A.setSetting('zoom', ev.target.value); }
+    }, [['cerca', 'Cerca'], ['media', 'Media'], ['lejos', 'Lejos']].map(function (o) {
+      return el('option', { value: o[0], text: o[1], selected: se.zoom === o[0] });
+    }));
     body.appendChild(el('div', { class: 'win' }, [
       el('h3', { class: 'win__title', text: 'JUEGO' }),
+      el('label', { class: 'range' }, [el('span', {}, [el('span', { class: 'toggle__label', text: 'Cámara en batalla' }),
+        el('small', { text: 'Cerca: personajes grandes y claros. Lejos: ves más carril de golpe' })]), zoom]),
       toggle('sound', 'Efectos de sonido'),
       toggle('music', 'Música', 'Generada por el juego: una para los menús y otra para cada tipo de Puerta'),
       el('label', { class: 'range' }, [el('span', { class: 'toggle__label', text: 'Volumen de la música' }), vol]),
@@ -1032,6 +1486,7 @@ ES.ui = (function () {
     portraitCanvas: portraitCanvas,
     renderTitle: renderTitle, renderNews: renderNews, renderDaily: renderDaily, renderMap: renderMap, renderPrep: renderPrep, renderHero: renderHero,
     renderArmy: renderArmy, renderSettings: renderSettings, renderShop: renderShop,
+    renderCodex: renderCodex, codexStats: codexStats, codexOpen: codexOpen,
     buildHud: buildHud, updateHud: updateHud, flashButton: flashButton, unitButton: unitButton, skillButton: skillButton,
     allyButton: allyButton, potionButton: potionButton, setAutoBtn: setAutoBtn
   };

@@ -407,6 +407,92 @@ canvas { display: block; }
 .titlerow__bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--blue), var(--cyan)); }
 .range { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px dashed rgba(80, 165, 255, 0.15); }
 .range input { flex: 0 1 160px; accent-color: var(--blue); }
+.range small { display: block; color: var(--muted); font-size: 12px; }
+.range select {
+  flex: none; min-width: 96px; padding: 6px 8px; font: inherit; font-size: 14px; color: var(--text, #e8f0ff);
+  background: rgba(10, 20, 45, 0.9); border: 1px solid var(--line); border-radius: 4px; accent-color: var(--blue);
+}
+
+/* ---------- 10c. Códice ---------- */
+.codexbtn { margin-left: 4px; }
+.codexbtn svg { flex: none; }
+#scr-codex .bar h2 { flex: none; }
+.codex-tabs { flex: 1; min-width: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.codex-tabs::-webkit-scrollbar { display: none; }
+.codex-tab {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 12px; cursor: pointer;
+  border: 1px solid var(--line-soft); border-radius: 4px; background: rgba(8, 16, 34, 0.7);
+  font-size: 13px; letter-spacing: 0.06em; color: #b9cbe6;
+}
+.codex-tab small { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.codex-tab.is-on {
+  color: #fff; border-color: var(--blue);
+  background: linear-gradient(180deg, rgba(40, 120, 230, 0.5), rgba(15, 50, 120, 0.65)); box-shadow: 0 0 10px rgba(63, 169, 255, 0.35);
+}
+.codex-tab.is-on small { color: var(--cyan); }
+.codex-count { flex: none; font-size: 12px; letter-spacing: 0.06em; color: var(--muted); white-space: nowrap; }
+.codex-count b { color: var(--cyan); font-size: 14px; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { .codex-count__k { display: none; } }
+.codex { max-width: 1100px; margin: 0 auto; }
+.codex__grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); }
+.codexcard {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0;
+  padding: 8px 6px 9px; text-align: center; cursor: pointer; border-radius: 4px; color: inherit; font: inherit;
+  background: linear-gradient(180deg, rgba(10, 22, 48, 0.92), rgba(5, 10, 24, 0.95));
+  border: 1px solid var(--line-soft); transition: border-color 0.15s, box-shadow 0.15s, transform 0.08s;
+}
+.codexcard:hover, .codexcard:focus-visible { border-color: var(--line); box-shadow: var(--glow); outline: none; }
+.codexcard:active { transform: scale(0.97); }
+.codexcard .pic { margin-bottom: 2px; }
+.codexcard__name { font-weight: 600; font-size: 13px; line-height: 1.2; overflow-wrap: anywhere; }
+.codexcard__meta { font-size: 11px; line-height: 1.25; color: var(--muted); }
+.codexcard__rk, .codexd__rk {
+  display: grid; place-items: center; border-radius: 50%; font-weight: 800; color: var(--rk); border: 1.5px solid var(--rk);
+  background: rgba(4, 8, 18, 0.75); box-shadow: 0 0 8px color-mix(in srgb, var(--rk) 35%, transparent);
+}
+.codexcard__rk { position: absolute; top: 5px; left: 5px; width: 22px; height: 22px; font-size: 11px; }
+.codexcard.is-unique { border-color: rgba(155, 107, 255, 0.6); }
+.codexcard.is-unique .codexcard__name { color: var(--violet); }
+.codexcard--bosses { border-color: rgba(255, 77, 94, 0.45); }
+.codexcard--bosses .codexcard__name { color: #ffc2c9; }
+.codexcard--hunters { border-color: rgba(255, 213, 79, 0.4); }
+.codexcard--hunters .codexcard__name { color: #ffe082; }
+.codexcard.is-hidden { background: rgba(4, 8, 18, 0.85); border-style: dashed; border-color: rgba(80, 165, 255, 0.25); }
+.codexcard.is-hidden .codexcard__name { color: var(--muted); letter-spacing: 0.2em; }
+.codex__pic.is-hidden { filter: drop-shadow(0 0 2px rgba(127, 220, 255, 0.55)) drop-shadow(0 0 6px rgba(63, 169, 255, 0.25)); }
+
+/* Ficha del Códice (modal) */
+.modal__box.modal--codex { width: min(720px, 100%); }
+.codexd__nav {
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; margin: -4px 0 10px; padding: 4px 0;
+  background: rgba(6, 13, 30, 0.97); border-bottom: 1px solid var(--line-soft);
+}
+.codexd__nav .iconbtn { width: 36px; height: 36px; }
+.codexd__next svg { transform: scaleX(-1); }
+.codexd__pos { flex: 1; text-align: center; font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--cyan); }
+.codexd { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: start; }
+.codexd__pics { position: relative; display: flex; justify-content: center; min-width: 150px; padding-right: 8px; }
+.codexd__mini { position: absolute; right: -6px; bottom: -8px; }
+.codexd__kind { margin: 0; font-size: 11px; letter-spacing: 0.25em; text-transform: uppercase; color: var(--muted); }
+.codexd__name { margin: 2px 0; font-size: 20px; line-height: 1.2; color: #fff; text-shadow: 0 0 10px rgba(63, 169, 255, 0.5); }
+.codexd.is-hidden .codexd__name { color: var(--muted); letter-spacing: 0.25em; text-shadow: none; }
+.codexd__role { margin: 0 0 6px; font-size: 13px; color: var(--cyan); letter-spacing: 0.04em; }
+.codexd__desc { margin-bottom: 6px; }
+.codexd__stats { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; margin: 4px 0 8px; }
+.codexd__tags { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 6px; padding: 0; list-style: none; }
+.codexd__tags li { padding: 2px 8px; border-radius: 10px; font-size: 11.5px; color: #cfe0f7; border: 1px solid var(--line-soft); background: rgba(20, 40, 80, 0.45); }
+.codexd .sec { margin: 10px 0 6px; }
+.codexd__list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.codexd__list li { display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 1.3; color: #cfe0f7; }
+.codexd__rk { flex: none; width: 24px; height: 24px; font-size: 12px; }
+.codexd__ab li { display: block; }
+.codexd__ab b { color: #ffc2c9; font-weight: 600; }
+.codexd__note { margin: 6px 0 0; font-size: 12.5px; color: var(--violet); }
+.codexd__hint { margin: 4px 0 0; color: var(--muted); }
+@media (max-width: 560px) {
+  .codexd { grid-template-columns: 1fr; }
+  .codexd__pics { margin: 0 auto; }
+}
 
 /* ---------- 11. Ajustes ---------- */
 .toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px dashed rgba(80, 165, 255, 0.15); cursor: pointer; }

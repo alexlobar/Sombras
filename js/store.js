@@ -48,7 +48,7 @@ ES.store = (function () {
       // Tienda del Sistema: pociones que llevas, lo comprado y el equipo puesto en cada hueco
       shop: { potions: { vida: 0, mana: 0 }, own: {}, equip: { cuerpo: '', anillo: '', colgante: '' } },
       titles: { got: {}, on: '' },          // títulos conseguidos y el que llevas puesto
-      settings: { sound: true, music: true, musicVol: 0.6, vibrate: true, numbers: true, fullscreen: true, speed: 1, auto: false, story: true },
+      settings: { sound: true, music: true, musicVol: 0.6, vibrate: true, numbers: true, fullscreen: true, speed: 1, auto: false, story: true, zoom: 'cerca' },
       flags: { tutorial: false, news: '', seen: {} },     // seen: escenas de la historia ya vistas
       lastBackup: ''
     };
@@ -179,6 +179,7 @@ ES.store = (function () {
     s.settings.fullscreen = bool(se.fullscreen, true);
     s.settings.speed = se.speed === 2 ? 2 : 1;
     s.settings.story = bool(se.story, true);
+    s.settings.zoom = se.zoom === 'media' || se.zoom === 'lejos' ? se.zoom : 'cerca';
 
     s.flags.tutorial = bool(raw.flags && raw.flags.tutorial, false);
     // Escenas de la historia ya vistas: solo nombres de escena conocidos

@@ -29,7 +29,7 @@ ES.app = (function () {
      Android vuelve a la pantalla anterior (o pausa la batalla) en
      vez de salir del juego.
      ============================================================ */
-  const PARENT = { map: 'title', prep: 'map', hero: 'title', army: 'title', settings: 'title', news: 'title', daily: 'title', shop: 'title' };
+  const PARENT = { map: 'title', prep: 'map', hero: 'title', army: 'title', settings: 'title', news: 'title', daily: 'title', shop: 'title', codex: 'title' };
   let guard = false;
   function ensureGuard() {
     if (guard) return;
@@ -48,6 +48,7 @@ ES.app = (function () {
     else if (name === 'settings') renderSettings();
     else if (name === 'news') openNews();
     else if (name === 'shop') renderShop();
+    else if (name === 'codex') UI.renderCodex(arg, function () { SFX.play('click'); });
     UI.refreshGold();
     UI.show(name);
     if (name !== 'battle') SFX.music('menu');       // en los menús, la música del Sistema
@@ -575,9 +576,15 @@ ES.app = (function () {
     const go = el('button', { class: 'btn btn--arise', type: 'button' }, [el('span', { text: '¡Levántate!' })]);
     go.addEventListener('click', function () {
       go.disabled = true;
-      BT.extractFx();
+      // 0.1.9: se cierra la ventana para ver en la escena cómo la sombra sale del suelo
+      afterModal = function () { rise(); };
+      UI.closeModal();
+    });
+    function rise() {
+      const t = BT.extractFx(r.extract) || 1.3;
       SFX.play('arise');
       vibrate([30, 30, 80]);
+      UI.banner('¡Levántate!', unit.name);
       setTimeout(function () {
         if (!BT.get() || !running) return;
         r.extracted = r.extract;
@@ -593,10 +600,10 @@ ES.app = (function () {
         };
         // Escena de la sombra con su retrato («Levántate.» y lo que responde), si los diálogos están activados
         const sc = 'extract_' + r.extract;
-        if (ST.has(sc)) { afterModal = function () { ST.play(sc, done); }; UI.closeModal(); }
+        if (ST.has(sc)) ST.play(sc, done);
         else done();
-      }, 1300);
-    });
+      }, (t + 0.9) * 1000);
+    }
     UI.modal([
       el('p', { class: 'sys-tag', text: 'SISTEMA' }),
       el('h3', { class: 'win__title', text: 'Extracción de sombra' }),
